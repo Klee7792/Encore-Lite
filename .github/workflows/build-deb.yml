@@ -9,8 +9,8 @@ on:
       runner:
         description: macOS runner
         type: choice
-        default: macos-15-intel
-        options: [macos-15-intel, macos-15, macos-26-intel, macos-26, xcode-27]
+        default: macos-26-intel
+        options: [macos-26-intel, macos-15-intel, macos-15, macos-26, xcode-27]
   push:
     branches: [main]
     paths:
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   deb:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
                               '-DENCORE_JAILBREAK=%d' % number, '-o', str(out)], check=True)
               target_platform(out, device=True, minimum=0x0f0000)
               subprocess.run(['strip', '-x', str(out)], check=True)
-              subprocess.run(['ldid', '-S', 'tweak/patcher/entitlements.plist', str(out)], check=True)
+              subprocess.run(['ldid', '-S' + 'tweak/patcher/entitlements.plist', str(out)], check=True)
               print('built %s (%d bytes)' % (out, out.stat().st_size))
           PY
 
