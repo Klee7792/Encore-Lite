@@ -78,6 +78,7 @@ all in its state folder. While `.manual` is in the folder of requests, patched a
 
 The log names, for each program, the functions that got a stand-in which returns zero (`stand-in:`) and what nothing provides (`nothing provides:`). The
 second kind is NULL in the app: when one ends at address 0, look there first. Strava's crash (issue 128) was in that list.
+`(optional)` behind a name says that the program imports it weakly: it asks whether it is there, or was built for older systems too.
 
 The log is `/var/log/encore-patch.log`; originals are in `/var/lib/encore-lite` (rootless: `/var/jb/var/log/encore-patch.log` and
 `/var/root/Library/encore-lite`). Removing the package restores every app it

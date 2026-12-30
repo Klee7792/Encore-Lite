@@ -113,9 +113,9 @@ static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decryp
 // fetched on demand (not bundled) and cached beside it.
 static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
 static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
-static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64-2";
+static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64-3";
 // It runs as root, so only this one build of it is accepted. Change it together with the file on the server.
-static const char *const kHermesSHA256 = "4fe9815fb1fc01eca60f4b7a6033ffa5aae5f2e0773b48d51430e81f15790e73";
+static const char *const kHermesSHA256 = "a06ec2cd4f461cfaca462542a2c9094f7c62883a4a3960b97b351de233727d82";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -198,10 +198,16 @@ static Bytes arm64Part(const Bytes &d) {
     return {};
 }
 
+// What RootHide and its Bootstrap keep in the folder of an app: a link to the jailbreak, and the programs as they were before it changed them. Not the app's:
+// the first program in there that was still encrypted ended the patch (issue 160).
+static bool isRootHides(NSString *rel) {
+    static NSSet *const names = [NSSet setWithObjects:@".jbroot", @".original", @".tweaked", @".prelib", @".rebuild", nil];
+    return [names containsObject:rel.lastPathComponent];
+}
 static NSArray<NSString *> *filesBelow(NSString *root) {
     NSMutableArray *out = [NSMutableArray array];
     NSDirectoryEnumerator *e = [NSFileManager.defaultManager enumeratorAtPath:root];
-    for (NSString *rel in e) if ([rel isEqual:@"Watch"] || [rel isEqual:@"WatchKitSupport2"]) [e skipDescendants];
+    for (NSString *rel in e) if ([rel isEqual:@"Watch"] || [rel isEqual:@"WatchKitSupport2"] || isRootHides(rel)) [e skipDescendants];
     else if ([e.fileAttributes.fileType isEqual:NSFileTypeRegular]) [out addObject:rel];
     return [out sortedArrayUsingSelector:@selector(compare:)];
 }
@@ -394,7 +400,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
 static NSString *adapterOf(const RewriteSettings &s) {
     CC_SHA256_CTX c; CC_SHA256_Init(&c);
     auto add = [&](const std::string &t) { CC_SHA256_Update(&c, t.c_str(), (CC_LONG)t.size() + 1); };
-    add(kEmbeds ? "15" : "14");               // the rules in rewrite.cpp: count up when they change
+    add(kEmbeds ? "17" : "15");               // the rules in rewrite.cpp: count up when they change
     for (auto *names : {&s.compatExports, &s.forced, &s.splitOverlaySymbols, &s.catalog}) {
         for (auto &n : std::set<std::string>(names->begin(), names->end())) add(n);
         add("");
@@ -547,6 +553,10 @@ static const Processor &processor() {
     }();
     return found;
 }
+// Whether the app will run without ElleKit: on RootHide, unless it is turned on for the app, and where an exported one goes. The file is what the library
+// itself looks for (shims/common/ElleKit.h), for tests.
+static bool sExported;
+static bool withoutHooks() { return ENCORE_JAILBREAK == ENCORE_ROOTHIDE || sExported || access("/private/var/tmp/encore-no-hooks", F_OK) == 0; }
 // Whether it changed something. For what is signed again anyway, or gets that by this.
 static bool fitProcessor(Bytes &program, NSString *rel, bool verbose) {
     const Fitted fitted = encore_fit_processor(program, processor());
@@ -560,6 +570,7 @@ static Bytes contentOf(const Change &c) { return c.stored ? readFile(c.stored) :
 static void keep(Change &c, NSString *folder) {
     c.stored = [folder stringByAppendingPathComponent:c.path];
     makeFolder(c.stored.stringByDeletingLastPathComponent);
+    encore_keep_link_data(c.data);
     writeFile(c.stored, c.data.data(), c.data.size(), nullptr); Bytes().swap(c.data);
 }
 
@@ -594,6 +605,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
                                       std::set<std::string> *embedded, bool again = false, NSString *folder = nil) {
     std::vector<Change> changes;
     auto changed = [&](NSString *rel, Bytes data, Signing signing) {
+        encore_keep_link_data(data);
         changes.push_back({rel, std::move(data), signing});
         if (folder) keep(changes.back(), folder);
     };
@@ -638,6 +650,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
                 throw std::runtime_error("an older format, and nothing is missing");
             signing = signingFor(out);
             out = encore_rewrite_macho(std::move(out), settings, found, exports, widget, report);
+            if (withoutHooks()) encore_name_fields(out);
             fitProcessor(out, rel, verbose);
             if (embedded) out = moveEmbedded(std::move(out), rel, *embedded);
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
@@ -648,6 +661,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());
             Bytes original = prepared ? prepare() : readFile(path);
             bool given = settings.preferHostProviders && encore_give_caches(original);
+            given |= withoutHooks() && encore_name_fields(original);
             given |= fitProcessor(original, rel, verbose);
             // A binary that needs nothing from us (an Objective-C or prebuilt SDK framework) keeps its original file. Encrypted
             // is fine there: it was not re-signed, so iOS still decrypts it at runtime as the App Store delivered it. Only one
@@ -1447,11 +1461,11 @@ static NSArray<NSString *> *extensionsOf(NSString *app) {
 static void makeStandalone(NSString *copy, NSString *executable, bool again, const RewriteSettings &settings, const Findings &found, ExportSource &exports,
                            const std::function<NSString *(const std::string &)> &library, NSString *uikit, NSArray<NSString *> *markers, NSString *system) {
     for (NSString *name in @[@"SC_Info", @"Watch", @"WatchKitSupport2", @"com.apple.WatchPlaceholder", kEmbedded, kEmbeddedShort]) remove([copy stringByAppendingPathComponent:name]);
-    NSMutableArray *old = [NSMutableArray array];               // the App Store's seals, which fit nothing any more
-    for (NSString *rel in [NSFileManager.defaultManager enumeratorAtPath:copy]) if ([@[@"_CodeSignature", @"SC_Info"] containsObject:rel.lastPathComponent]) [old addObject:rel];
+    NSMutableArray *old = [NSMutableArray array];               // the App Store's seals, which fit nothing any more, and a jailbreak's own files
+    for (NSString *rel in [NSFileManager.defaultManager enumeratorAtPath:copy]) if ([@[@"_CodeSignature", @"SC_Info"] containsObject:rel.lastPathComponent] || isRootHides(rel)) [old addObject:rel];
     for (NSString *rel in old) remove([copy stringByAppendingPathComponent:rel]);
 
-    sEmbedded = kEmbeddedShort;
+    sEmbedded = kEmbeddedShort; sExported = true;
     const ELSystem *here = ELSystemHere(); const bool packs = here && here->packs;
     std::set<std::string> libraries;
     std::vector<Change> changes = rewriteApp(copy, settings, found, exports, true, &libraries, again, copy);
@@ -2449,7 +2463,7 @@ int main(int argc, char **argv) {
                 return 0;
             }
             if ([command isEqual:@"chain"] && argc == 4) {      // tweak/tests/classic_fixups.py
-                Bytes b = encore_chain_fixups(readFile(args[2])); writeFile(args[3], b.data(), b.size(), nullptr);
+                Bytes b = encore_chain_fixups(readFile(args[2])); encore_keep_link_data(b); writeFile(args[3], b.data(), b.size(), nullptr);
                 return 0;
             }
             // What exportApp does with the decrypted copy, for tweak/tests/standalone.py: copy, IPA, data, folder of the libraries, tbds, findings.

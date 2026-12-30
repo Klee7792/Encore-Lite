@@ -42,6 +42,12 @@ def main():
     jobs += [('%s %s' % (name, app), [*command, app]) for app in APPS for name, command in each]
     jobs.append(('unavailable', ['unavailable.py']))
     jobs.append(('left out by the store', ['left_out.py']))
+    jobs.append(('a library without symbols', ['no_symbols.py']))
+    jobs.append(('to_chars', ['to_chars.py']))
+    jobs.append(('names that moved', ['moved_names.py']))
+    jobs.append(('caches of generic types', ['generic_caches.py']))
+    jobs.append(('fields without a name', ['nameless_fields.py']))
+    jobs.append(('a question asked elsewhere', ['asked_elsewhere.py']))
 
     def run(job):
         name, command = job
