@@ -705,3 +705,13 @@ In the patcher:
 - **Universal frameworks** (armv7 beside arm64) are decrypted without starting the app (ESPN Fantasy).
 - **RootHide's files** in an app's folder (`.jbroot`, `.original`, `.tweaked`) are not the app's (issue 160).
 - `(optional)` in the log tells what an app can do without. The rest, counted over many apps, is what to write next.
+
+Found for 0.6.8:
+
+- **CoolMarket 16.7.7 on iOS 15: the tab bar asks for a title's width before it has any.** A page's tab bar (`RXCPageView.TitlePageTabBar`) keeps the
+  widths of its titles in an array and works them out in `layoutSubviews`, right after giving its inner collection view the frame that makes its flow
+  layout ask for the size of item 0. On iOS 17 a frame given to a collection view does not lay it out at once; on iOS 15 `-[UICollectionView setFrame:]`
+  prepares the layout at once (`collectionViewContentRect`, `_prepareToLoadData`, `prepareLayout`), and the bar's `collectionView:layout:sizeForItemAtIndexPath:`
+  reads an empty array, which Swift's bounds check ends with `EXC_BREAKPOINT` (`CoolMarket+0x20F0698`). `mobile/TabBarSizes.m` lays that collection
+  view's first frame down the way `UIScrollView` does, without preparing the layout; the bar then works its widths out and calls `reloadData` and
+  `layoutIfNeeded` itself, and the next layout pass has them.
