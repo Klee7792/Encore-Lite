@@ -34,9 +34,9 @@
 
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
-// What the user keeps in Documents/Encore (patcher/main.mm writes it, owned by mobile like this app).
-static NSString *const kDecryptedExports = @"/private/var/mobile/Documents/Encore/Decrypted";
-static NSString *const kPatchedExports = @"/private/var/mobile/Documents/Encore/Patched";
+// What the user keeps in Documents/Encore-Lite (patcher/main.mm writes it, owned by mobile like this app).
+static NSString *const kDecryptedExports = @"/private/var/mobile/Documents/Encore-Lite/Decrypted";
+static NSString *const kPatchedExports = @"/private/var/mobile/Documents/Encore-Lite/Patched";
 static NSString *const kOfferedKey = @"EncoreOfferedExports";               // files the share sheet was already opened for
 static NSString *const kCrashes = @"/private/var/mobile/Library/Logs/CrashReporter";
 static NSString *const kChoices = @"/private/var/tmp/encore-choices";       // read by serveRequests in patcher/main.mm
@@ -374,7 +374,7 @@ static void removeZips(void) {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
         if ([name hasPrefix:kZip] && [name.pathExtension isEqual:@"zip"]) unlink([NSTemporaryDirectory() stringByAppendingPathComponent:name].fileSystemRepresentation);
 }
-// What was kept in Documents/Encore for a day and is older than that. The patcher does the same for its root-run parts (removeOldExports).
+// What was kept in Documents/Encore-Lite for a day and is older than that. The patcher does the same for its root-run parts (removeOldExports).
 static void removeOldIPAs(void) {
     NSDate *old = [NSDate dateWithTimeIntervalSinceNow:-24 * 3600]; NSFileManager *files = NSFileManager.defaultManager;
     for (NSString *folder in @[kDecryptedExports, kPatchedExports]) {
@@ -1513,6 +1513,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if ([state isEqual:@"failed"]) { *color = UIColor.systemRedColor; return [NSString stringWithFormat:EL(@"status.failed"), ELReason(text(app[@"reason"]))]; }
     if ([state isEqual:@"changed"]) { *color = UIColor.systemOrangeColor; return EL(@"status.changed"); }
+    if ([app[@"storeOff"] boolValue] && [@[@"restored", @"runs"] containsObject:state]) { *color = UIColor.systemOrangeColor; return EL(@"status.storeOff"); }
     return @{@"waiting": EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs")}[state] ?: EL(@"status.unreadable");
 }
 - (NSInteger)kind:(NSInteger)section { return _sections[section].integerValue; }
@@ -1717,13 +1718,15 @@ static NSString *const kClear = @"logs";    // a request without an app
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.update") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];
     if ([app[@"restorable"] boolValue])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmRestoring:app]; }]];
-    if ([@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])
+    if (ELCapabilityEnabled(ELCapExport) && [@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self confirmExporting:app]; }]];
     NSString *exported = [self exportedFile:identifier];
     if (exported) [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export.share") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self shareExport:exported]; }]];
     // For an app that runs without Encore Lite: nothing to put back, only not to patch it.
     if ([@[@"waiting", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.skip") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"leave"]; }]];
+    if (![app[@"storeOff"] boolValue] && [@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])
+        [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.storeoff") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmStoreOff:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"delete.app") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmDeleting:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = cell; sheet.popoverPresentationController.sourceRect = cell.bounds;
@@ -1790,6 +1793,13 @@ static NSString *const kClear = @"logs";    // a request without an app
         message:EL(@"restore.warning") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"leave"]; }]];
+    [[self front] presentViewController:alert animated:YES completion:nil];
+}
+- (void)confirmStoreOff:(NSDictionary *)app {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"storeoff.title"), app[@"name"]]
+        message:EL(@"storeoff.warning") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"storeoff.confirm") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"storeoff"]; }]];
     [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)confirmExporting:(NSDictionary *)app {

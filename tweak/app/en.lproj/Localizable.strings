@@ -51,6 +51,11 @@
 "export.hint" = "This makes a decrypted, patched IPA that runs without Encore Lite, on %@. Install it with TrollStore or a signing tool of your choice.\n\nSome apps also need the function hooks of a jailbreak and may crash without one. The app closes while it is exported.";
 "export.confirm" = "Export";
 "apps.skip" = "Don’t Patch This App";
+"apps.storeoff" = "Cancel Store Patch";
+"storeoff.title" = "Cancel the store patch for %@?";
+"storeoff.warning" = "This restores the App Store version if it can, stops patching this app, and makes the App Store offer the version that fits this iOS when you download it again.\n\nDelete the app, then download it again from the App Store.";
+"storeoff.confirm" = "Cancel Store Patch";
+"status.storeOff" = "Store patch cancelled (the App Store offers the version for this iOS)";
 "restore.title" = "Restore %@?";
 "restore.warning" = "The app closes and gets its App Store files back. Unless it works on this iOS by itself, it will not open until you patch it again. Its data stays.";
 "restore" = "Restore";

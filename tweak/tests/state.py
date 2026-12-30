@@ -314,7 +314,7 @@ def exportBlocked(phone):
 
 
 def decryptedSaved(phone):
-    """The App Store files, decrypted and before the rewrite, are kept in Documents/Encore/Decrypted, once per version."""
+    """The App Store files, decrypted and before the rewrite, are kept in Documents/Encore-Lite/Decrypted, once per version."""
     phone.more = {'ENCORE_TEST_IOS': '16.7'}
     fixture = phone.app('F', identifier='com.example.orig', minimum='18.0', encrypted=True, version='1')
     info = plistlib.loads((fixture / 'Info.plist').read_bytes())
@@ -334,8 +334,8 @@ def decryptedSaved(phone):
     helper.chmod(0o755)
     env = {**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': '16', **phone.more}
     result = subprocess.run([TOOL, 'patch', 'com.example.orig'], capture_output=True, text=True, timeout=30, env=env)
-    folder = phone.root / 'private/var/mobile/Documents/Encore/Decrypted'
-    ipa = folder / 'App 1.2.3 (Decrypted).ipa'
+    folder = phone.root / 'private/var/mobile/Documents/Encore-Lite/Decrypted'
+    ipa = folder / 'App_1.2.3-Decrypted.ipa'
     assert ipa.is_file(), (result.returncode, (result.stdout + result.stderr)[-400:])
     with zipfile.ZipFile(ipa) as z:
         names = z.namelist()
@@ -363,16 +363,16 @@ def decryptedInputNotSaved(phone):
     before = snapshot(fixture)
     env = {**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': '16', **phone.more}
     subprocess.run([TOOL, 'patch', 'com.example.decrypted'], capture_output=True, text=True, timeout=30, env=env)
-    assert not list(phone.root.glob('private/var/mobile/Documents/Encore/Decrypted/*.ipa'))
+    assert not list(phone.root.glob('private/var/mobile/Documents/Encore-Lite/Decrypted/*.ipa'))
     assert snapshot(fixture) == before
 
 
 def oldIPAsRemoved(phone):
-    """A run removes what is older than a day in Documents/Encore (Decrypted and Patched) and in the tmp folder of older versions."""
-    library = phone.root / 'private/var/mobile/Documents/Encore'
+    """A run removes what is older than a day in Documents/Encore-Lite (Decrypted and Patched) and in the tmp folder of older versions."""
+    library = phone.root / 'private/var/mobile/Documents/Encore-Lite'
     old = time.time() - 25 * 3600
     old_files, kept_files = [], []
-    for folder, name in ((library / 'Decrypted', 'Old (Decrypted).ipa'), (library / 'Patched', 'Old (Encore).ipa'),
+    for folder, name in ((library / 'Decrypted', 'Old_1.0-Decrypted.ipa'), (library / 'Patched', 'Old_1.0-Patched.ipa'),
                          (phone.root / 'private/var/tmp/encore-exports', 'Old legacy.ipa')):
         folder.mkdir(parents=True, exist_ok=True)
         p = folder / name
@@ -480,6 +480,36 @@ def already(phone):
     assert told(phone)[1] == ['a', 'c'] and told(phone)[0]['b'] == 'restored', told(phone)
 
 
+def storeOff(phone):
+    """Cancelling the store patch: the app is left alone, and its App Store number is kept, also after the app is gone, until it is patched again."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    path = newer(phone, 'A')
+    (path.parent / 'iTunesMetadata.plist').write_bytes(plistlib.dumps({'itemId': 12345}))
+    store_off = phone.root / 'usr/share/encore-lite/store-off.plist'
+    def listed():
+        return {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}['com.example.a']
+    whole(phone, 'first')
+    assert listed()['storeOff'] is False, listed()
+    (phone.choices / 'com.example.a').write_text('storeoff')
+    whole(phone, 'cancelled')
+    assert told(phone) == ({'a': 'restored'}, [], ['A-1'], 0), told(phone)
+    assert plistlib.loads(store_off.read_bytes()) == ['12345'] and store_off.stat().st_mode & 0o777 == 0o644
+    assert listed()['storeOff'] is True, listed()
+    assert 'com.example.a' in plistlib.loads((phone.state / 'skip.plist').read_bytes())
+    quiet(phone, 'after cancelling')
+    shutil.rmtree(phone.apps / 'A-1')
+    whole(phone, 'deleted')
+    assert plistlib.loads(store_off.read_bytes()) == ['12345']
+    path = newer(phone, 'A', version='2')
+    (path.parent / 'iTunesMetadata.plist').write_bytes(plistlib.dumps({'itemId': 12345}))
+    whole(phone, 'installed again')
+    assert listed()['storeOff'] is True and told(phone)[1] == [], told(phone)
+    (phone.choices / 'com.example.a').write_text('adapt')           # as far as it gets here: there is no helper that decrypts
+    whole(phone, 'asked for')
+    assert plistlib.loads(store_off.read_bytes()) == [] and 'com.example.a' not in plistlib.loads((phone.state / 'skip.plist').read_bytes())
+    assert listed()['storeOff'] is False, listed()
+
+
 def picked(phone):
     """An app that runs here is updated to a version for a newer iOS once that is asked for, and patched when that version is there, not before."""
     phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
@@ -540,7 +570,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later, decryptedSaved, decryptedInputNotSaved, oldIPAsRemoved)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, picked, storeOff, upgraded, shared, stopped, anyway, libraries, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later, decryptedSaved, decryptedInputNotSaved, oldIPAsRemoved)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
     cases += [(c, '15.6') for c in (isolated, allApps, exportBlocked)]
 
     def one(case):

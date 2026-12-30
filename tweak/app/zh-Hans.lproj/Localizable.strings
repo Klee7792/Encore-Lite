@@ -51,6 +51,11 @@
 "export.hint" = "将生成已解密并打好补丁的 IPA，无需 Encore Lite 即可在%@上运行。可使用 TrollStore 或其他签名工具安装。\n\n部分 App 还依赖越狱提供的函数挂钩，未越狱时可能闪退。导出期间 App 会关闭。";
 "export.confirm" = "导出";
 "apps.skip" = "不为此 App 打补丁";
+"apps.storeoff" = "取消商店补丁";
+"storeoff.title" = "要取消“%@”的商店补丁吗？";
+"storeoff.warning" = "将恢复 App Store 原版（如果可以）、不再为此 App 自动打补丁，并让 App Store 在重新下载时提供兼容当前 iOS 的版本。\n\n请删除此 App，然后从 App Store 重新下载。";
+"storeoff.confirm" = "取消商店补丁";
+"status.storeOff" = "已取消商店补丁（App Store 将提供此 iOS 的版本）";
 "restore.title" = "要恢复“%@”吗？";
 "restore.warning" = "App 将关闭并恢复为 App Store 原版，数据会保留。如果原版不支持当前 iOS，需重新打补丁才能打开。";
 "restore" = "恢复";

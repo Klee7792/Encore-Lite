@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Put a locally built encore-patch and control app into the released Encore Lite package.
+"""Put a locally built encore-patch, EncoreInstaller and control app into the released Encore Lite package.
 
 A full package needs the compatibility libraries, which take Apple's shared caches and an iOS 27 SDK to build. For a
-test package of the tweak, download the released .deb for the architecture and replace the two pieces that a change to
-tweak/patcher or tweak/app touches. The layout stays that of tweak/build.py: control.tar.xz and data.tar.xz in an ar
-archive, files owned by root:wheel.
+test package of the tweak, download the released .deb for the architecture and replace the pieces that a change to
+tweak/patcher, tweak/installer or tweak/app touches. The layout stays that of tweak/build.py: control.tar.xz and
+data.tar.xz in an ar archive, files owned by root:wheel.
 
   pack_test_deb.py --arch iphoneos-arm64e --patcher build/ci-deb/encore-patch-iphoneos-arm64e \
-      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.6.5+issue1]
+      --installer build/ci-deb/EncoreInstaller-iphoneos-arm64e.dylib \
+      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.6.6+issue1]
 """
 import argparse
 import hashlib
@@ -19,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 TIME = 1797984000
-RELEASED = '0.6.5'
+RELEASED = '0.6.6'
 ARCHS = ('iphoneos-arm', 'iphoneos-arm64', 'iphoneos-arm64e')
 BASE = 'https://repo.px86.dev/debs/dev.px86.encore-lite_%s_%s.deb'
 
@@ -102,14 +103,22 @@ def pack(args):
         raise SystemExit('cannot find %s in the package' % app_dir)
 
     patcher = Path(args.patcher).read_bytes()
+    installer = Path(args.installer).read_bytes() if args.installer else None
+    replaced_installer = False
     seen = set()
     for entry in data:
         name, _, isdir, body = entry
         if name == patcher_name:
             entry[1], entry[3] = 0o755, patcher
+        elif name.endswith('/Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib'):
+            if installer is not None:
+                entry[1], entry[3] = 0o755, installer
+                replaced_installer = True
         elif name in app_files:
             entry[1], entry[3] = (0o755 if name.endswith('/EncoreLite') else 0o644), app_files[name]
             seen.add(name)
+    if installer is not None and not replaced_installer:
+        raise SystemExit('cannot find EncoreInstaller.dylib in the package')
     missing = set(app_files) - seen
     extra = {name for name, _, isdir, _ in data if name.startswith(app_dir + '/') and not isdir} - set(app_files)
     if missing or extra:
@@ -150,6 +159,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--arch', choices=ARCHS, required=True)
     parser.add_argument('--patcher', required=True, type=Path)
+    parser.add_argument('--installer', type=Path, help='new EncoreInstaller.dylib; without it the one of the release stays')
     parser.add_argument('--app', required=True, type=Path, help='the built EncoreLite.app folder')
     parser.add_argument('--out-dir', required=True, type=Path)
     parser.add_argument('--version', default=RELEASED + '+issue1')
