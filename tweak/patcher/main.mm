@@ -1247,6 +1247,7 @@ static void rejectEncrypted(const App &a) {
 
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
 static bool outdated(const App &a, NSDictionary *record);
+static void saveDecryptedOriginal(const App &a, NSString *copy, unsigned long long size);
 static void patchApp(const App &a, bool settle = false) {
     rejectEncrypted(a);
     if ((a.waits || a.decrypted) && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {  // the App Store's after all
@@ -1306,6 +1307,8 @@ static void patchApp(const App &a, bool settle = false) {
             int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
             if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"%@", decryptionFailure(status, log));
         }
+        // Decrypted here, before anything is rewritten: keep the App Store files as they are now.
+        if (!a.decrypted) saveDecryptedOriginal(a, copy, size);
 
         working.setStep(@"Checking");
         // What gets signed again is one program: keep only the part of a universal library that apps load.
@@ -1399,7 +1402,12 @@ static void patchApp(const App &a, bool settle = false) {
 // An IPA of an app that runs without this package: decrypted, rewritten, with the libraries in it. They are in Frameworks/e, here a real folder:
 // not every tool that signs IPAs keeps links. What only the package can do is missing there: the function hooks need a jailbreak (without them
 // some apps end, see shims/mobile/HookNotice.c), and so do EncoreCellular and the widgets' memory limit.
-static NSString *const kExports = onPhone(@"/private/var/tmp/encore-exports");      // the control app shares the file from here, and removes it
+// Where the files the user keeps are: /var/mobile/Documents/Encore, which Filza, TrollStore and the control app can reach. One folder holds
+// the App Store files as they were decrypted, before anything of ours changes them; the other the IPA that runs without this package.
+static NSString *const kLibrary = onPhone(@"/private/var/mobile/Documents/Encore");
+static NSString *const kDecryptedExports = [kLibrary stringByAppendingPathComponent:@"Decrypted"];
+static NSString *const kPatchedExports = [kLibrary stringByAppendingPathComponent:@"Patched"];
+static NSString *const kExports = onPhone(@"/private/var/tmp/encore-exports");      // where versions before 0.7 kept them: emptied too
 static NSString *const kUIKit = jailbreakPath(@"/Library/MobileSubstrate/DynamicLibraries/EncoreUIKit16.dylib");
 
 // Only what the app itself had. What signingFor adds is for jailbreaks: TrollStore refuses some of it, and no certificate has it.
@@ -1508,15 +1516,53 @@ static bool knownKind(NSString *extension) {
 #endif
 }
 // The folder is in a place where anyone may put a link instead. It is opened once, and is ours or not used.
-static int exportFolder() {
-    const char *path = kExports.fileSystemRepresentation; struct stat st;
+static int ownedFolder(NSString *path) {
+    const char *at = path.fileSystemRepresentation; struct stat st;
     for (int look = 0; look < 2; look++) {
-        mkdir(path, 0755);
-        int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        mkdir(at, 0755);
+        int fd = open(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (fd >= 0 && !fstat(fd, &st) && (st.st_uid == 0 || st.st_uid == 501) && !fchown(fd, 501, 501) && !fchmod(fd, 0755)) return fd;
-        if (fd >= 0) close(fd); else unlink(path);
+        if (fd >= 0) close(fd); else unlink(at);
     }
-    fail(@"cannot create %@", kExports);
+    fail(@"cannot create %@", path);
+}
+// Documents/Encore and one of its folders (Decrypted, Patched). Root makes them for the phone's user, whose tools read and remove them.
+static int libraryFolder(NSString *which) {
+    makeFolder(kLibrary.stringByDeletingLastPathComponent);      // /var/mobile/Documents: on a phone it is there, in the tests on a Mac not
+    int fd = ownedFolder(kLibrary); close(fd);
+    return ownedFolder([kLibrary stringByAppendingPathComponent:which]);
+}
+// `App Name Version (Suffix).ipa`, with what a file name cannot have taken out.
+static NSString *exportFileName(const App &a, NSString *suffix) {
+    NSString *release = text(infoOf(a.path)[@"CFBundleShortVersionString"]);
+    NSString *name = [NSString stringWithFormat:@"%@ %@ (%@).ipa", a.name, release.length ? release : a.version, suffix];
+    name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\n"]] componentsJoinedByString:@"-"];
+    return [name hasPrefix:@"."] ? [@"_" stringByAppendingString:name] : name;
+}
+// What the App Store delivered, decrypted and before the rewrite: Documents/Encore/Decrypted. After patching this is the only
+// place the plain files are in (restoring puts the encrypted ones back). Not fatal: if there is no room, patching goes on.
+static void saveDecryptedOriginal(const App &a, NSString *copy, unsigned long long size) {
+    NSString *name = exportFileName(a, @"Decrypted"), *ipa = [NSString stringWithFormat:@"%@/encore-patch-%d/decrypted.ipa", kWork, getpid()];
+    int folder = -1;
+    try {
+        folder = libraryFolder(@"Decrypted");
+        struct stat st;
+        if (!fstatat(folder, name.fileSystemRepresentation, &st, AT_SYMLINK_NOFOLLOW)) { close(folder); say(@"  %@ is kept already", name); return; }
+        struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < size * 2 + (300ULL << 20)) {
+            close(folder); say(@"  not enough free space to keep %@", name); return;
+        }
+        say(@"  keeping the decrypted original");
+        encore_write_ipa(copy.fileSystemRepresentation, ipa.fileSystemRepresentation);
+        chmod(ipa.fileSystemRepresentation, 0644);
+        if (chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
+        if (renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation)) fail(@"cannot keep %@: %s", name, strerror(errno));
+        close(folder); folder = -1; unlink(ipa.fileSystemRepresentation);      // gone with the rename
+        say(@"  %@", [kDecryptedExports stringByAppendingPathComponent:name]);
+    } catch (const std::exception &e) {
+        if (folder >= 0) close(folder);
+        unlink(ipa.fileSystemRepresentation);
+        say(@"  the decrypted original was not kept: %s", e.what());
+    }
 }
 static NSString *exportApp(const App &a) {
     if (!ELCapabilityEnabled(ELCapExport)) fail(@"exporting is not supported on %@", ELSystemName());
@@ -1567,27 +1613,27 @@ static NSString *exportApp(const App &a) {
                        kSystem->uikit ? kUIKit : nil, markersOf(a.identifier), [NSString stringWithFormat:@"%u.%u", host >> 16, host >> 8 & 255]);
 
         say(@"  packing");
-        NSString *release = text(infoOf(a.path)[@"CFBundleShortVersionString"]), *name = [NSString stringWithFormat:@"%@ %@ (Encore).ipa", a.name, release.length ? release : a.version];
-        name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\n"]] componentsJoinedByString:@"-"];
-        if ([name hasPrefix:@"."]) name = [@"_" stringByAppendingString:name];
+        NSString *name = exportFileName(a, @"Encore");
         NSString *ipa = [work stringByAppendingPathComponent:@"export.ipa"];
         encore_write_ipa(copy.fileSystemRepresentation, ipa.fileSystemRepresentation);
         chmod(ipa.fileSystemRepresentation, 0644); if (chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
         finishing();
-        int folder = exportFolder(), failed = renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation), why = errno; close(folder);
+        int folder = libraryFolder(@"Patched"), failed = renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation), why = errno; close(folder);
         if (failed) fail(@"cannot keep %@: %s", name, strerror(why));
         remove(work);
         say(@"  done");
-        return [kExports stringByAppendingPathComponent:name];
+        return [kPatchedExports stringByAppendingPathComponent:name];
     } catch (...) { remove(work); throw; }
 }
-// Exported files that nobody fetched.
+// Exported files that nobody fetched, and those that versions before 0.7 left in /private/var/tmp.
 static void removeOldExports() {
     NSFileManager *files = NSFileManager.defaultManager; struct stat st;
-    if (lstat(kExports.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) return;
-    for (NSString *name in [files contentsOfDirectoryAtPath:kExports error:nil]) {
-        NSString *path = [kExports stringByAppendingPathComponent:name];
-        if ([name.pathExtension isEqual:@"ipa"] && !lstat(path.fileSystemRepresentation, &st) && time(nullptr) - st.st_mtimespec.tv_sec > 24 * 3600) unlink(path.fileSystemRepresentation);
+    for (NSString *folder in @[kDecryptedExports, kPatchedExports, kExports]) {
+        if (lstat(folder.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) continue;
+        for (NSString *name in [files contentsOfDirectoryAtPath:folder error:nil]) {
+            NSString *path = [folder stringByAppendingPathComponent:name];
+            if ([name.pathExtension isEqual:@"ipa"] && !lstat(path.fileSystemRepresentation, &st) && S_ISREG(st.st_mode) && time(nullptr) - st.st_mtimespec.tv_sec > 24 * 3600) unlink(path.fileSystemRepresentation);
+        }
     }
 }
 

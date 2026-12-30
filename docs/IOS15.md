@@ -12,7 +12,9 @@ The hooks, the patcher and the control app are the same files for all of them. A
 
 It needs ElleKit 1.2 or later, AppSync Unified, `ldid` and `launchctl`. SpringBoard has to be restarted once after AppSync Unified is installed, or it refuses adapted apps because of their signature.
 
-Not there on iOS 15: exporting an IPA, and the higher memory limit for widgets.
+Not there on iOS 15: exporting a patched IPA that runs without the package (`ELCapExport`, and with it the `Patched` folder), and the
+higher memory limit for widgets. The decrypted App Store files are still kept in `Documents/Encore/Decrypted` while an app is patched:
+that does not need `ELCapExport`.
 
 ## Tested
 

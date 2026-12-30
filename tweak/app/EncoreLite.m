@@ -34,7 +34,10 @@
 
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
-static NSString *const kExports = @"/private/var/tmp/encore-exports";       // exportApp in patcher/main.mm
+// What the user keeps in Documents/Encore (patcher/main.mm writes it, owned by mobile like this app).
+static NSString *const kDecryptedExports = @"/private/var/mobile/Documents/Encore/Decrypted";
+static NSString *const kPatchedExports = @"/private/var/mobile/Documents/Encore/Patched";
+static NSString *const kOfferedKey = @"EncoreOfferedExports";               // files the share sheet was already opened for
 static NSString *const kCrashes = @"/private/var/mobile/Library/Logs/CrashReporter";
 static NSString *const kChoices = @"/private/var/tmp/encore-choices";       // read by serveRequests in patcher/main.mm
 
@@ -370,6 +373,19 @@ static NSString *const kZip = @"EncoreLite-logs-";
 static void removeZips(void) {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
         if ([name hasPrefix:kZip] && [name.pathExtension isEqual:@"zip"]) unlink([NSTemporaryDirectory() stringByAppendingPathComponent:name].fileSystemRepresentation);
+}
+// What was kept in Documents/Encore for a day and is older than that. The patcher does the same for its root-run parts (removeOldExports).
+static void removeOldIPAs(void) {
+    NSDate *old = [NSDate dateWithTimeIntervalSinceNow:-24 * 3600]; NSFileManager *files = NSFileManager.defaultManager;
+    for (NSString *folder in @[kDecryptedExports, kPatchedExports]) {
+        for (NSString *name in [files contentsOfDirectoryAtPath:folder error:nil]) {
+            if (![name.pathExtension isEqual:@"ipa"]) continue;
+            NSString *path = [folder stringByAppendingPathComponent:name];
+            NSDictionary *attributes = [files attributesOfItemAtPath:path error:nil];
+            if ([attributes[NSFileType] isEqual:NSFileTypeRegular] && [attributes[NSFileModificationDate] compare:old] == NSOrderedAscending)
+                unlink(path.fileSystemRepresentation);
+        }
+    }
 }
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
@@ -1778,29 +1794,49 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (NSString *)exportedFile:(NSString *)identifier {
     NSDictionary *result = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")][identifier];
     NSString *file = [result isKindOfClass:NSDictionary.class] && [result[@"action"] isEqual:@"export"] ? text(result[@"file"]) : @"";
-    return [file.stringByDeletingLastPathComponent isEqual:kExports] && !access(file.fileSystemRepresentation, R_OK) ? file : nil;
+    return [file.stringByDeletingLastPathComponent isEqual:kPatchedExports] && !access(file.fileSystemRepresentation, R_OK) ? file : nil;
+}
+// The share sheet is opened by itself only once for a file: what is kept for a day stays shareable from the app's menu.
+- (BOOL)wasOffered:(NSString *)file {
+    return [[NSUserDefaults.standardUserDefaults arrayForKey:kOfferedKey] containsObject:file];
+}
+- (void)markOffered:(NSString *)file {
+    if (!file.length || [self wasOffered:file]) return;
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSMutableArray *shown = [NSMutableArray arrayWithArray:[NSUserDefaults.standardUserDefaults arrayForKey:kOfferedKey] ?: @[]];
+    [shown filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *path, NSDictionary *bindings) { return [files fileExistsAtPath:path]; }]];
+    [shown addObject:file];
+    if (shown.count > 32) [shown removeObjectsInRange:NSMakeRange(0, shown.count - 32)];
+    [NSUserDefaults.standardUserDefaults setObject:shown forKey:kOfferedKey];
+}
+- (void)forgetOffered:(NSString *)file {
+    NSArray *shown = [NSUserDefaults.standardUserDefaults arrayForKey:kOfferedKey];
+    if (![shown containsObject:file]) return;
+    NSMutableArray *left = [shown mutableCopy]; [left removeObject:file];
+    [NSUserDefaults.standardUserDefaults setObject:left forKey:kOfferedKey];
 }
 - (void)offerExports {
     if (_part != TabApps || !self.view.window || self.presentedViewController || self.tabBarController.presentedViewController) return;
     for (NSString *identifier in [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")]) {
         NSString *file = [self exportedFile:identifier];
-        if (!file || [_offered containsObject:file] || _asked[identifier]) continue;
+        if (!file || [_offered containsObject:file] || [self wasOffered:file] || _asked[identifier]) continue;
         [self shareExport:file];
         return;
     }
 }
 - (void)shareExport:(NSString *)file {
-    [_offered addObject:file];
+    [_offered addObject:file]; [self markOffered:file];
     UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:file]] applicationActivities:nil];
     share.popoverPresentationController.sourceView = self.view;
     share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
-    share.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
-        if (completed) unlink(file.fileSystemRepresentation);       // it can have a gigabyte
-    };
+    // The file stays where it is for a day (removeOldIPAs); the user may want to share it again.
     [[self front] presentViewController:share animated:YES completion:nil];
 }
 - (void)ask:(NSString *)identifier to:(NSString *)action {
-    if ([action isEqual:@"export"]) { NSString *old = [self exportedFile:identifier]; if (old) { unlink(old.fileSystemRepresentation); [_offered removeObject:old]; } }
+    if ([action isEqual:@"export"]) {
+        NSString *old = [self exportedFile:identifier];
+        if (old) { unlink(old.fileSystemRepresentation); [_offered removeObject:old]; [self forgetOffered:old]; }
+    }
     NSDate *now = NSDate.date;
     NSString *error = ask(identifier, action);
     if (error) { [self tell:EL(@"error.request") because:error]; return; }
@@ -1851,6 +1887,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
     removeZips();                           // of an export that was cut off
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ removeOldIPAs(); });
     // Not here: the answer comes from another process. What was asked for before it did not get through, so ask again.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         if (allowNetwork() && reportsNewer()) dispatch_async(dispatch_get_main_queue(), ^{ [NewerVersions.shared load:YES]; });
