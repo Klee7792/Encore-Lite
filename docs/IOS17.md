@@ -1,5 +1,8 @@
 # iOS 17
 
+**iOS 17.7 (experimental, not built or tested):** this tree also has a half for 17.7, for devices such as the iPad 6. It needs that system's
+shared cache: `reference.py 17.7 <folder>`, then `build_compat.py 17.7`. 17.4 to 17.6 are still refused by the hooks.
+
 Encore Lite is one package. On iOS 17.0 to 17.3.1, with a rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak, it looks and
 works as on iOS 16 ([TWEAK.md](TWEAK.md)): apps that require up to iOS 18 are patched as they arrive and brought up to date with each new
 version. Inside there are two halves, and the phone picks its own as it runs ([System.h](../tweak/System.h)):
