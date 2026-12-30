@@ -14,6 +14,8 @@ LIBRARIES = {
     'libswift_signal.dylib': BUILD / 'swift-signal/libswift_signal.dylib',
     'ImagePlayground': BUILD / 'image-playground/ImagePlayground',
     'ContactProvider': BUILD / 'contacts/ContactProvider',
+    # One app's small fix (build_fixes.py): fixes.txt below says which app gets it embedded.
+    'EncoreFixes.dylib': BUILD / 'fixes/EncoreFixes.dylib',
 }
 
 
@@ -39,4 +41,6 @@ def texts():
     split = out / 'split-overlays.txt'
     split.write_bytes(b''.join((ROOT / p).read_bytes() for p in (
         'shims/swift-darwin/errno.txt', 'shims/swift-darwin/stdio.txt', 'shims/swift-signal/reexports.txt')))
-    return {f'usr/share/encore-lite/{SYSTEM}/{p.name}': p for p in (catalog, forced, split)}
+    fixes = out / 'fixes.txt'
+    fixes.write_bytes((ROOT / 'shims/mobile/fixes.txt').read_bytes())
+    return {f'usr/share/encore-lite/{SYSTEM}/{p.name}': p for p in (catalog, forced, split, fixes)}

@@ -17,6 +17,15 @@ static Class tabBar;
 
 static void setFrameWithoutLayout(UICollectionView *view, SEL cmd, CGRect frame) {
     Class bar = tabBar;
+    // In EncoreFixes.dylib the class may not be known yet when the library loads; it is looked for a few times here then.
+    if (!bar && pthread_main_np()) {
+        static unsigned tries;
+        if (tries < 256) {
+            tries++;
+            bar = NSClassFromString(@"_TtC11RXCPageView15TitlePageTabBar");
+            if (bar) tabBar = bar;
+        }
+    }
     if (pthread_main_np() && bar && ([view.dataSource isKindOfClass:bar] || [view.delegate isKindOfClass:bar])
         && view.frame.size.width == 0 && frame.size.width > 0) {
         struct objc_super parent = {view, [UIScrollView class]};
@@ -29,7 +38,7 @@ static void setFrameWithoutLayout(UICollectionView *view, SEL cmd, CGRect frame)
 __attribute__((constructor)) static void install(void) {
     tabBar = NSClassFromString(@"_TtC11RXCPageView15TitlePageTabBar");
     Class collection = NSClassFromString(@"UICollectionView");
-    if (!tabBar || !collection) return;
+    if (!collection) return;
     SEL selector = @selector(setFrame:);
     // Only UICollectionView's own setFrame: is replaced, never the one it may inherit from UIView.
     unsigned count = 0;

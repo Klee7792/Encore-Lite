@@ -675,6 +675,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     }
 
     std::vector<std::string> wanted = {S.compatPath}, added;
+    for (auto &path : S.extraLibraries) wanted.push_back(path);
     for (auto &leaf : directOverlays) wanted.push_back("/usr/lib/swift/libswift" + leaf + ".dylib");
     if (needsSwiftUI) wanted.push_back(kSwiftUI);
     if (needsLocation) wanted.push_back(kCoreLocation);

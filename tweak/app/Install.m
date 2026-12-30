@@ -188,17 +188,8 @@ NSString *EncoreUninstall(NSString *identifier) {
     return ok ? nil : error.localizedDescription ?: EL(@"install.unknown");
 }
 
-NSString *EncoreOffload(NSString *identifier) {
-    if (!identifier.length || ELAppleIdentifier(identifier) || [identifier isEqual:NSBundle.mainBundle.bundleIdentifier]) return EL(@"uninstall.unsupported");
-    (void)dlopen("/System/Library/PrivateFrameworks/InstallCoordination.framework/InstallCoordination", RTLD_LAZY);
-    Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
-    SEL run = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:error:");
-    if (!coordinator || ![coordinator respondsToSelector:run]) return EL(@"uninstall.unsupported");
-    NSError *error = nil;
-    BOOL ok = ((BOOL (*)(id, SEL, NSString *, unsigned long long, BOOL, NSError **))objc_msgSend)(coordinator, run, identifier, 1, YES, &error);
-    NSLog(@"encore-offload: %@ %d %@", identifier, ok, error);
-    return ok ? nil : error.localizedDescription ?: EL(@"install.unknown");
-}
+// "Offload App" is done by encore-patch (request "offload"): this app is sandboxed and cannot reach InstallCoordination ("Couldn't
+// communicate with a helper application."), while the daemon can, with the entitlement for it (tweak/patcher/main.mm, offloadApp).
 
 // encore-patch notes a failure before it starts, in case it is ended meanwhile, and removes it after. Until then it is none.
 static BOOL stillWorking(NSDictionary *failure) {

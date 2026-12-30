@@ -12,7 +12,4 @@ void EncoreInstallIPA(NSString *ipa, NSString *_Nullable itemID, NSString *_Null
                       void (^progress)(NSString *message), void (^completion)(NSString *_Nullable error));
 // Deletes an app with its data. Returns why it could not, or nil. Takes a few seconds: not for the main thread.
 NSString *_Nullable EncoreUninstall(NSString *identifier);
-// Offloads an app: iOS removes the app itself and keeps its documents and data and its icon on the Home Screen, like
-// Settings does. It can then be downloaded again from the App Store. Returns why it could not, or nil. Not for the main thread.
-NSString *_Nullable EncoreOffload(NSString *identifier);
 NS_ASSUME_NONNULL_END

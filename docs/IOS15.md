@@ -75,6 +75,7 @@ ipsw download ipsw --device iPhone8,1 --build 19A346 --dyld  the cache of iOS 15
 python3 scripts/build_ios16_tbds.py --cache CACHE --out build/ios15/19A346/tbds
 bash scripts/ios15_baseline.sh 20H19                         extract iOS 16.7 declarations used to link the library
 python3 scripts/build_lite.py --ios15 --prepared             build build/ios15/19G71/compat/EncoreApps16.dylib (min OS 15.0)
+python3 scripts/build_fixes.py                               build build/ios15/19G71/fixes/EncoreFixes.dylib (TabBarSizes.m alone, for fixes.txt)
 python3 scripts/build_observation.py --ios15                 companion libraries (same --ios15 flag for synchronization,
 python3 scripts/build_synchronization.py --ios15               image_playground, contact_provider, and the swift-darwin /
 python3 scripts/build_image_playground.py --ios15              swift-signal build.sh scripts)

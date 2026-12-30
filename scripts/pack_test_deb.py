@@ -7,7 +7,10 @@ tweak/patcher or tweak/app touches. The layout stays that of tweak/build.py: con
 archive, files owned by root:wheel.
 
   pack_test_deb.py --arch iphoneos-arm64e --patcher build/ci-deb/encore-patch-iphoneos-arm64e \
-      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.6.8]
+      --app build/app/EncoreLite.app --out-dir build/ci-deb [--fixes build/ci-deb/EncoreFixes.dylib] [--version 0.6.9]
+
+With --fixes, the small iOS 15 fix library (scripts/build_fixes.py) goes into the package as usr/lib/encore-lite/15/EncoreFixes.dylib,
+with shims/mobile/fixes.txt beside it in usr/share/encore-lite/15: the patcher adds it to the app that file names.
 """
 import argparse
 import hashlib
@@ -18,6 +21,7 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 TIME = 1797984000
 RELEASED = '0.6.6'
 ARCHS = ('iphoneos-arm', 'iphoneos-arm64', 'iphoneos-arm64e')
@@ -116,6 +120,18 @@ def pack(args):
         raise SystemExit('control app in the package differs from the build: missing %s, extra %s'
                          % (sorted(missing), sorted(extra)))
 
+    if args.fixes:
+        fixes = Path(args.fixes).read_bytes()
+        if fixes[:4] != b'\xcf\xfa\xed\xfe':
+            raise SystemExit('%s is not a thin arm64 Mach-O file' % args.fixes)
+        present = {name for name, _, _, _ in data}
+        for name, mode, body in ((prefix + 'usr/lib/encore-lite/15/EncoreFixes.dylib', 0o755, fixes),
+                                 (prefix + 'usr/share/encore-lite/15/fixes.txt', 0o644,
+                                  (ROOT / 'shims/mobile/fixes.txt').read_bytes())):
+            if name in present:
+                raise SystemExit('the package already has %s' % name)
+            data.append([name, mode, False, body])
+
     hashes = {name[2:]: hashlib.md5(body).hexdigest() for name, _, isdir, body in data if not isdir}
     found_md5 = False
     for entry in control:
@@ -130,11 +146,14 @@ def pack(args):
             entry[3] = text.encode()
         elif name == './md5sums':
             found_md5 = True
-            lines = []
+            lines, listed = [], set()
             for line in body.decode().splitlines():
                 digest, path = line.split(None, 1)
                 path = path.strip()
+                listed.add(path)
                 lines.append('%s  %s' % (hashes.get(path, digest), path))
+            for path in sorted(set(hashes) - listed):
+                lines.append('%s  %s' % (hashes[path], path))
             entry[3] = ('\n'.join(lines) + '\n').encode()
     if not found_md5:
         raise SystemExit('control.tar.xz has no md5sums')
@@ -151,8 +170,9 @@ def main():
     parser.add_argument('--arch', choices=ARCHS, required=True)
     parser.add_argument('--patcher', required=True, type=Path)
     parser.add_argument('--app', required=True, type=Path, help='the built EncoreLite.app folder')
+    parser.add_argument('--fixes', type=Path, help='EncoreFixes.dylib from scripts/build_fixes.py')
     parser.add_argument('--out-dir', required=True, type=Path)
-    parser.add_argument('--version', default='0.6.8')
+    parser.add_argument('--version', default='0.6.9')
     pack(parser.parse_args())
 
 

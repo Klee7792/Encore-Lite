@@ -715,3 +715,20 @@ Found for 0.6.8:
   reads an empty array, which Swift's bounds check ends with `EXC_BREAKPOINT` (`CoolMarket+0x20F0698`). `mobile/TabBarSizes.m` lays that collection
   view's first frame down the way `UIScrollView` does, without preparing the layout; the bar then works its widths out and calls `reloadData` and
   `layoutIfNeeded` itself, and the next layout pass has them.
+
+Found for 0.6.9:
+
+- **CoolMarket on iOS 15 in the test package: the fix of 0.6.8 was not in it.** The test package replaces only `encore-patch` and the control
+  app in the released 0.6.6 package; its compatibility libraries stay the released ones, so `mobile/TabBarSizes.m` was not in the
+  `EncoreApps16.dylib` the phone loaded: the crash report had no Encore image, and the same `EXC_BREAKPOINT` came back. The patcher now
+  adds small libraries of their own to apps (`fixes.txt` in the data folder, `RewriteSettings::extraLibraries` in `rewrite.cpp`): the
+  library named there is embedded next to EncoreApps16 and loaded by the app. On iOS 15 that is `EncoreFixes.dylib`
+  (`scripts/build_fixes.py`, signed on its own from `TabBarSizes.m`), which `com.coolapk.app` receives. `adapterOf` includes it, so an app
+  patched without it counts as outdated and is patched again; apps without an entry keep their adapter and are left alone. The class of
+  the tab bar is looked up again a few times if it is not known when the library loads.
+- **Offload App in the control app: the sandbox did not let it reach InstallCoordination.** `demoteAppToPlaceholderWithBundleID:...`
+  called from the app failed at the XPC connection ("Couldn't communicate with a helper application.", the alert in `IMG_0057.PNG`): the app
+  is sandboxed (`container` profile) and has neither the `com.apple.private.InstallCoordination.allowed` entitlement nor a lookup for
+  installcoordinationd. The request `offload` now goes to `encore-patch` like the other actions (`serve`, `offloadApp`); the daemon runs
+  without a sandbox and carries `com.apple.private.InstallCoordination.allowed`, and on success drops the app's patch record and failure
+  entry (as `forget` did). The control app waits for the answer in `result.plist` and shows `uninstall.failed` with the reason if it failed.

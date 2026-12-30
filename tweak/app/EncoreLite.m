@@ -1304,6 +1304,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableSet<NSString *> *_stopping;        // those of them that are to be stopped
     NSMutableDictionary<NSString *, NSNumber *> *_deleting;      // and whether iOS has deleted them
     NSMutableDictionary<NSString *, NSNumber *> *_offloading;    // the same for apps that iOS is offloading (keeps their data)
+    NSMutableDictionary<NSString *, NSDate *> *_offloadAsked;    // and when each was asked for (result.plist tells when it ended)
     NSCache<NSString *, UIImage *> *_icons;
     UISwitch *_switch, *_updates, *_hide, *_keep, *_decryptDay;
     UISearchController *_search;
@@ -1313,7 +1314,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     BOOL _exporting;
 }
 - (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; _files = [NSMutableArray array]; _stopping = [NSMutableSet set]; _deleting = [NSMutableDictionary dictionary]; _offloading = [NSMutableDictionary dictionary]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; _files = [NSMutableArray array]; _stopping = [NSMutableSet set]; _deleting = [NSMutableDictionary dictionary]; _offloading = [NSMutableDictionary dictionary]; _offloadAsked = [NSMutableDictionary dictionary]; }
     return self;
 }
 - (void)viewDidLoad {
@@ -1396,7 +1397,28 @@ static NSString *const kClear = @"logs";    // a request without an app
     _apps = apps; _working = working;
     for (NSString *identifier in _stopping.allObjects) if (!_asked[identifier]) { [_stopping removeObject:identifier]; changed = YES; }
     for (NSString *identifier in _deleting.allKeys) if (_deleting[identifier].boolValue && ![self listed:identifier]) [_deleting removeObjectForKey:identifier];
-    for (NSString *identifier in _offloading.allKeys) if (_offloading[identifier].boolValue && ![self listed:identifier]) [_offloading removeObjectForKey:identifier];
+    // Offload is done by encore-patch: the sandbox does not let this app reach InstallCoordination. result.plist says how it ended.
+    NSDictionary *results = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")];
+    for (NSString *identifier in _offloading.allKeys) {
+        NSDictionary *app = [self listed:identifier];
+        if (_offloading[identifier].boolValue) {        // offloaded: out of sight until it is downloaded again (or gone from the list)
+            if (!app || [@[@"waiting", @"patched", @"outdated", @"failed", @"changed"] containsObject:text(app[@"state"])]) { [_offloading removeObjectForKey:identifier]; changed = YES; }
+            continue;
+        }
+        NSDate *start = _offloadAsked[identifier];
+        NSDictionary *result = [results[identifier] isKindOfClass:NSDictionary.class] ? results[identifier] : nil;
+        NSDate *ended = [text(result[@"action"]) isEqual:@"offload"] ? result[@"date"] : nil;
+        if (!start || ![ended isKindOfClass:NSDate.class] || ended.timeIntervalSince1970 < floor(start.timeIntervalSince1970)) continue;
+        [_offloadAsked removeObjectForKey:identifier]; changed = YES;
+        NSString *why = text(result[@"error"]);
+        if (why.length) {
+            NSString *name = text(app[@"name"]).length ? text(app[@"name"]) : identifier;
+            [_offloading removeObjectForKey:identifier];
+            [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), name] because:ELReason(why)];
+        } else {
+            _offloading[identifier] = @YES; [_icons removeObjectForKey:identifier]; askForList();
+        }
+    }
     // An installed one is like the others as soon as encore-patch lists it.
     for (NSMutableDictionary *app in _files.copy) if ([app[@"installed"] boolValue] && ([self listed:app[@"id"]] || !_asked[app[@"id"]])) { [_files removeObject:app]; changed = YES; }
     if (changed) [self reload];
@@ -1865,7 +1887,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     [self reload];
 }
 // "Offload App": iOS removes the app itself but keeps its documents and data, as Settings does. With "App Store compatibility" off,
-// the next download is the version for this iOS, and the patch record is dropped so it starts over.
+// the next download is the version for this iOS, and the patch record is dropped so it starts over. encore-patch does the offload
+// (its request "offload"): this app is sandboxed and cannot reach InstallCoordination.
 - (void)confirmOffloading:(NSDictionary *)app {
     NSString *identifier = app[@"id"];
     NSString *message = EL(@"uninstall.warning");
@@ -1876,16 +1899,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"uninstall.confirm") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [self refresh];
         if ([self->_working[@"id"] isEqual:identifier]) { [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), app[@"name"]] because:EL(@"delete.busy")]; return; }
-        self->_offloading[identifier] = @NO;
+        NSDate *now = NSDate.date;
+        NSString *error = ask(identifier, @"offload");
+        if (error) { [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), app[@"name"]] because:error]; return; }
+        self->_offloading[identifier] = @NO; self->_offloadAsked[identifier] = now;
         [self reload];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSString *error = EncoreOffload(identifier);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (error) { [self->_offloading removeObjectForKey:identifier]; [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), app[@"name"]] because:error]; }
-                else { (void)ask(identifier, @"forget"); self->_offloading[identifier] = @YES; [self->_icons removeObjectForKey:identifier]; askForList(); }
-                [self reload];
-            });
-        });
     }]];
     [[self front] presentViewController:alert animated:YES completion:nil];
 }

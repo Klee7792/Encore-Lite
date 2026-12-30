@@ -31,6 +31,7 @@
 #include <copyfile.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <signal.h>
 #include <spawn.h>
@@ -385,10 +386,26 @@ static std::unordered_set<std::string> readLines(NSString *path, bool firstWord)
     return out;
 }
 
-static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
+// Apps that get a small library of their own, from fixes.txt in the data folder: "<app><TAB><install name>". No file: none.
+static std::vector<std::string> fixesFor(NSString *data, NSString *identifier) {
+    std::vector<std::string> out;
+    if (!identifier.length) return out;
+    std::ifstream in([[data stringByAppendingPathComponent:@"fixes.txt"] fileSystemRepresentation]);
+    std::string line; const std::string id = identifier.UTF8String;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        const size_t tab = line.find('\t');
+        if (tab != std::string::npos && tab + 1 < line.size() && line[tab + 1] == '/' && line.compare(0, tab, id) == 0)
+            out.push_back(line.substr(tab + 1));
+    }
+    return out;
+}
+
+static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary, NSString *identifier = nil) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
     s.runtimeHooks = kSystem->runtimeHooks;
     s.preferHostProviders = kSystem->major == 15;
+    s.extraLibraries = fixesFor(data, identifier);
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
@@ -410,6 +427,7 @@ static NSString *adapterOf(const RewriteSettings &s) {
     for (auto &l : s.reexportedLibraries) add(l);
     if (!s.runtimeHooks.empty()) add(s.runtimeHooks);
     if (s.preferHostProviders) add("prefer-host 2");
+    if (!s.extraLibraries.empty()) for (auto &l : s.extraLibraries) add(l);
     unsigned char h[32]; CC_SHA256_Final(h, &c);
     NSMutableString *hex = [NSMutableString string]; for (unsigned char b : h) [hex appendFormat:@"%02x", b]; return hex;
 }
@@ -1283,7 +1301,7 @@ static void patchApp(const App &a, bool settle = false) {
     case Patched: {
         NSDictionary *record = recordOf(a.identifier);
         if (record && describes(record, a)) {
-            RewriteSettings settings = settingsFrom(kData, kCompat);
+            RewriteSettings settings = settingsFrom(kData, kCompat, a.identifier);
             if (outdated(a, record)) { updateApp(a, record, settings); return; }
         }
         fail(@"%@ is patched already", a.name);
@@ -1335,7 +1353,7 @@ static void patchApp(const App &a, bool settle = false) {
             if (!part.empty()) writeFile(path, part.data(), part.size(), &st);
         }
 
-        RewriteSettings settings = settingsFrom(kData, kCompat);
+        RewriteSettings settings = settingsFrom(kData, kCompat, a.identifier);
         std::set<std::string> libraries;
         std::vector<Change> changes;
         if (!signOnly) {
@@ -1726,15 +1744,25 @@ static void discardKept(const App &a) {
     remove([folder stringByAppendingPathComponent:@"originals"]);
 }
 
-static NSString *adapterNow() {
+static NSString *adapterNow(NSString *identifier = nil) {
     static NSString *const adapter = []() -> NSString * {
         try { return adapterOf(settingsFrom(kData, kCompat)); } catch (const std::exception &) { return nil; }
     }();
-    return adapter;
+    // An app with a library of its own (fixes.txt) is patched with other rules, and keeps its own adapter.
+    if (!identifier.length || fixesFor(kData, identifier).empty()) return adapter;
+    static NSMutableDictionary<NSString *, NSString *> *known = [NSMutableDictionary dictionary];
+    @synchronized (known) {
+        NSString *found = known[identifier];
+        if (!found) {
+            try { found = adapterOf(settingsFrom(kData, kCompat, identifier)); } catch (const std::exception &) { found = @""; }
+            known[identifier] = found;
+        }
+        return found.length ? found : nil;
+    }
 }
 static bool outdated(const App &a, NSDictionary *record) {
     if (!record || !describes(record, a)) return false;
-    if (adapterNow() && ![record[@"adapter"] isEqual:adapterNow()]) return true;
+    if (adapterNow(a.identifier) && ![record[@"adapter"] isEqual:adapterNow(a.identifier)]) return true;
     if (!kEmbeds || ![record[@"embedded"] count]) return false;
     try { return ![digestOf(record[@"embedded"]) isEqual:record[@"library"]]; } catch (const std::exception &) { return false; }
 }
@@ -1771,7 +1799,7 @@ static void report() {
         const bool old = c == Patched && outdated(a, record);
         const bool busy = [[NSDictionary dictionaryWithContentsOfFile:statePath(@"working.plist")][@"id"] isEqual:a.identifier]
             && [failure[@"reason"] isEqual:kStopped];              // counted before it started: no failure yet
-        const bool failed = !busy && (old || c == Store) && [failure[@"build"] isEqual:old && adapterNow() ? updateOf(a, adapterNow()) : buildOf(a)];
+        const bool failed = !busy && (old || c == Store) && [failure[@"build"] isEqual:old && adapterNow(a.identifier) ? updateOf(a, adapterNow(a.identifier)) : buildOf(a)];
         if (runs) state = @"runs";
         else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
@@ -1909,12 +1937,12 @@ static int one(NSString *identifier, NSString *what, NSString *reason) {
         if (![what isEqual:@"export"]) rejectEncrypted(a);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
         else if (NSDictionary *record = recordOf(identifier); [what isEqual:@"update"] && record && !record[@"discarded"]
-                 && [&](const RewriteSettings &settings) { return kSystem->fromOriginals || gainsFromOriginals(a, settings); }(settingsFrom(kData, kCompat))) {
+                 && [&](const RewriteSettings &settings) { return kSystem->fromOriginals || gainsFromOriginals(a, settings); }(settingsFrom(kData, kCompat, identifier))) {
             // Without those files, which can be deleted to save space, the patched ones have to do. settingsFrom throws before anything is changed.
             stopApp(a); putBack(a, record);
             patchApp(findApp(identifier));
         }
-        else if ([what isEqual:@"update"]) updateApp(a, recordOf(identifier), settingsFrom(kData, kCompat));
+        else if ([what isEqual:@"update"]) updateApp(a, recordOf(identifier), settingsFrom(kData, kCompat, identifier));
         else patchApp([what isEqual:@"anyway"] ? patchedAnyway(a) : a, [what isEqual:@"settle"]);
         return 0;
     } catch (const std::exception &e) {
@@ -1969,8 +1997,8 @@ static void clearLogs() {
 }
 
 // The control app asks by leaving a file in kChoices, named after the app, that says "adapt" (patch it, or update its patch), "leave"
-// (as the App Store delivers it, from now on), "forget" (drop its patch record after it was offloaded), "discard" (the kept files),
-// "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
+// (as the App Store delivers it, from now on), "forget" (drop its patch record after it was offloaded), "offload" (offload it, keeping its
+// data), "discard" (the kept files), "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
 // "clear-logs", or "clean", for what a run that was cut off left in kWork: automaticPass has just removed that when it gets here.
 // Anyone may write there, so whatever is in it is only a wish: nothing else can be asked for, and only for installed apps.
 // While this file is there, an app that is patched already is only updated when that is asked for. The control app makes and removes
@@ -2015,6 +2043,18 @@ static void forgetFailure(NSString *identifier) {
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:file];
     [failures removeObjectForKey:identifier]; [failures writeToFile:file atomically:YES];
 }
+// "Offload App": iOS removes the app itself and keeps its documents and data, as Settings does. The control app is sandboxed and cannot
+// reach InstallCoordination ("Couldn't communicate with a helper application."), so this daemon does it, with the entitlement for it.
+static NSString *offloadApp(NSString *identifier) {
+    void *library = dlopen("/System/Library/PrivateFrameworks/InstallCoordination.framework/InstallCoordination", RTLD_LAZY);
+    Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
+    SEL run = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:error:");
+    if (!library || !coordinator || ![coordinator respondsToSelector:run]) return ELText(@"offloading is not supported here", @"此处不支持卸载 App");
+    NSError *error = nil;
+    BOOL ok = ((BOOL (*)(id, SEL, NSString *, unsigned long long, BOOL, NSError **))objc_msgSend)(coordinator, run, identifier, 1, YES, &error);
+    say(@"offload %@: %d %@", identifier, ok, error);
+    return ok ? nil : error.localizedDescription ?: @"unknown error";
+}
 // Returns the file it made, if it made one.
 static NSString *serve(NSString *identifier, NSString *action) {
     if ([action isEqual:@"clean"]) return nil;
@@ -2022,6 +2062,14 @@ static NSString *serve(NSString *identifier, NSString *action) {
     // After "Offload App": the app keeps its data but is gone from here, and the next download is new and gets a fresh look.
     if ([action isEqual:@"forget"]) { remove(recordFolder(identifier)); forgetFailure(identifier); say(@"%@: forgot its patch", identifier); return nil; }
     App a = findApp(identifier); NSDictionary *record = recordOf(identifier);
+    // As Settings does; the app keeps its data, and its patch record goes so the next download starts over.
+    if ([action isEqual:@"offload"]) {
+        NSString *error = offloadApp(a.identifier);
+        if (error) fail(@"%@", error);
+        remove(recordFolder(identifier)); forgetFailure(identifier);
+        say(@"%@: offloaded", a.name);
+        return nil;
+    }
     if ([action isEqual:@"stop"]) { leaveStopped(identifier); return nil; }        // before its turn, or too late
     if ([action isEqual:@"leave"]) {
         if (record && conditionOf(a) == Patched) restoreApp(identifier);
@@ -2057,7 +2105,7 @@ static NSString *serve(NSString *identifier, NSString *action) {
     setSkipped(identifier, false);
     const bool update = conditionOf(a) == Patched;
     // Asked for while an automatic pass was at it.
-    if (update && record && describes(record, a) && adapterNow() && !outdated(a, record)) return nil;
+    if (update && record && describes(record, a) && adapterNow(identifier) && !outdated(a, record)) return nil;
     NSString *file = statePath(@"failures.plist");
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:file] ?: [NSMutableDictionary dictionary];
     // Asked for again after a failure: accept libraries that could not be decrypted, as the last automatic try does.
@@ -2073,7 +2121,7 @@ static NSString *serve(NSString *identifier, NSString *action) {
     }
     catch (const std::exception &e) {
         // Three tries: the next is up to the user.
-        NSString *build = conditionOf(a) == Store ? buildOf(a) : update && adapterNow() ? updateOf(a, adapterNow()) : nil;
+        NSString *build = conditionOf(a) == Store ? buildOf(a) : update && adapterNow(identifier) ? updateOf(a, adapterNow(identifier)) : nil;
         if (build) { failures[identifier] = @{@"build": build, @"tries": @3, @"reason": @(e.what()) ?: @""}; [failures writeToFile:file atomically:YES]; }
         tellFailure(a, update, @(e.what()), false);
         throw;
@@ -2087,7 +2135,7 @@ static bool serveRequests() {
     for (NSString *identifier in requests()) @autoreleasepool {
         NSString *action = requestFor(identifier);
         remove([kChoices stringByAppendingPathComponent:identifier]);       // first, so that a request that ends badly is not repeated
-        if (![@[@"adapt", @"leave", @"forget", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"forget", @"offload", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const Stopped &) { publishNow(); continue; } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }
@@ -2208,7 +2256,6 @@ static bool automaticPass() {
     for (auto &a : apps) if (!manual && ![skipped containsObject:a.identifier]) @autoreleasepool {
         try { undoHalfSigned(a); } catch (const std::exception &e) { say(@"%@: %s", a.name, e.what()); }
     }
-    std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
     publish(apps, skipped, failures, 3);
     NSDictionary *here = hereAlready();
     // New apps first: those patched by an older version work already.
@@ -2236,12 +2283,12 @@ static bool automaticPass() {
             }
         }
         if ([skipped containsObject:a.identifier]) continue;
-        NSDictionary *record = nil;
+        NSDictionary *record = nil; NSString *adapter = nil;
         if (conditionOf(a) != (update ? Patched : Store)) continue;
         if (update) {
             if (!(record = recordOf(a.identifier)) || !describes(record, a)) continue;
-            if (!settings) { settings = std::make_unique<RewriteSettings>(settingsFrom(kData, kCompat)); adapter = adapterOf(*settings); }
-            if ([record[@"adapter"] isEqual:adapter]) continue;
+            adapter = adapterNow(a.identifier);
+            if (!adapter || [record[@"adapter"] isEqual:adapter]) continue;
         }
         NSString *build = update ? updateOf(a, adapter) : buildOf(a);
         NSDictionary *failure = failures[a.identifier]; int tries = [failure[@"build"] isEqual:build] ? [failure[@"tries"] intValue] : 0;

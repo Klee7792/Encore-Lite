@@ -52,6 +52,7 @@ struct RewriteSettings {
     // the App Store leaves out for a phone that reports iOS 26 or later.
     mutable bool lacksSpan = false;
     bool preferHostProviders = false;                        // route moved symbols to this OS's overlays before Encore
+    std::vector<std::string> extraLibraries;                 // small libraries of an app's own (fixes.txt); they provide nothing
 };
 
 struct RewriteReport {

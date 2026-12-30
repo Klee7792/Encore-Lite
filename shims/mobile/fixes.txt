@@ -1,0 +1,4 @@
+# Apps that get a small library of their own on iOS 15 (EncoreFixes.dylib), for a fix that the compatibility library does not have
+# yet: the patcher adds the library and embeds it next to EncoreApps16 (main.mm, fixesFor and settingsFrom).
+# <app><TAB><install name>
+com.coolapk.app	/usr/lib/EncoreFixes.dylib
