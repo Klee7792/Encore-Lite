@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: Version of the test package
-        default: 0.6.6+issue1
+        default: 0.6.6
       runner:
         description: macOS runner
         type: choice
@@ -75,7 +75,7 @@ jobs:
 
       - name: Pack test debs
         env:
-          VERSION: ${{ inputs.version || '0.6.6+issue1' }}
+          VERSION: ${{ inputs.version || '0.6.6' }}
         run: |
           set -euo pipefail
           for arch in iphoneos-arm iphoneos-arm64 iphoneos-arm64e; do
@@ -114,6 +114,6 @@ jobs:
       - name: Upload test debs
         uses: actions/upload-artifact@v4
         with:
-          name: encore-lite-test-deb-${{ inputs.version || '0.6.6-issue1' }}
+          name: encore-lite-test-deb-${{ inputs.version || '0.6.6' }}
           path: build/ci-deb/dev.px86.encore-lite_*.deb
           if-no-files-found: error
