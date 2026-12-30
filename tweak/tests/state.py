@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -332,18 +333,18 @@ def decryptedSaved(phone):
     helper.write_text('#!/bin/sh\ncp -R "%s" "$6/%s" || exit 1\n' % (plain_app, fixture.name))
     helper.chmod(0o755)
     env = {**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': '16', **phone.more}
-    subprocess.run([TOOL, 'patch', 'com.example.orig'], capture_output=True, text=True, timeout=30, env=env)
+    result = subprocess.run([TOOL, 'patch', 'com.example.orig'], capture_output=True, text=True, timeout=30, env=env)
     folder = phone.root / 'private/var/mobile/Documents/Encore/Decrypted'
     ipa = folder / 'App 1.2.3 (Decrypted).ipa'
-    assert ipa.is_file(), sorted(phone.root.rglob('*.ipa'))
+    assert ipa.is_file(), (result.returncode, (result.stdout + result.stderr)[-400:])
     with zipfile.ZipFile(ipa) as z:
         names = z.namelist()
         assert 'Payload/App.app/App' in names and 'Payload/App.app/Info.plist' in names, names
         assert z.read('Payload/App.app/App') == bytes(plain), 'the program in it is not the decrypted one'
         assert z.read('Payload/App.app/Info.plist') == info_bytes
-    if os.geteuid() in (0, 501):
-        assert folder.stat().st_uid == 501 and folder.stat().st_mode & 0o777 == 0o755, (folder.stat().st_uid, oct(folder.stat().st_mode))
-        assert ipa.stat().st_uid == 501 and ipa.stat().st_mode & 0o777 == 0o644, (ipa.stat().st_uid, oct(ipa.stat().st_mode))
+    owner = 501 if os.geteuid() == 0 else os.geteuid()
+    assert folder.stat().st_uid == owner and folder.stat().st_mode & 0o777 == 0o755, (folder.stat().st_uid, oct(folder.stat().st_mode))
+    assert ipa.stat().st_uid == owner and ipa.stat().st_mode & 0o777 == 0o644, (ipa.stat().st_uid, oct(ipa.stat().st_mode))
     assert snapshot(fixture) == before, 'keeping the decrypted original changed the app'
 
     # There already: it is not packed again.

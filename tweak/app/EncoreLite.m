@@ -382,7 +382,8 @@ static void removeOldIPAs(void) {
             if (![name.pathExtension isEqual:@"ipa"]) continue;
             NSString *path = [folder stringByAppendingPathComponent:name];
             NSDictionary *attributes = [files attributesOfItemAtPath:path error:nil];
-            if ([attributes[NSFileType] isEqual:NSFileTypeRegular] && [attributes[NSFileModificationDate] compare:old] == NSOrderedAscending)
+            NSDate *modified = [attributes[NSFileModificationDate] isKindOfClass:NSDate.class] ? attributes[NSFileModificationDate] : nil;
+            if ([attributes[NSFileType] isEqual:NSFileTypeRegular] && modified && [modified compare:old] == NSOrderedAscending)
                 unlink(path.fileSystemRepresentation);
         }
     }
@@ -1804,7 +1805,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (!file.length || [self wasOffered:file]) return;
     NSFileManager *files = NSFileManager.defaultManager;
     NSMutableArray *shown = [NSMutableArray arrayWithArray:[NSUserDefaults.standardUserDefaults arrayForKey:kOfferedKey] ?: @[]];
-    [shown filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *path, NSDictionary *bindings) { return [files fileExistsAtPath:path]; }]];
+    [shown filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return [files fileExistsAtPath:object]; }]];
     [shown addObject:file];
     if (shown.count > 32) [shown removeObjectsInRange:NSMakeRange(0, shown.count - 32)];
     [NSUserDefaults.standardUserDefaults setObject:shown forKey:kOfferedKey];

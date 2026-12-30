@@ -1518,10 +1518,12 @@ static bool knownKind(NSString *extension) {
 // The folder is in a place where anyone may put a link instead. It is opened once, and is ours or not used.
 static int ownedFolder(NSString *path) {
     const char *at = path.fileSystemRepresentation; struct stat st;
+    const uid_t owner = geteuid() ? geteuid() : 501;        // in the tests on a Mac the user running them; on a phone mobile
     for (int look = 0; look < 2; look++) {
         mkdir(at, 0755);
         int fd = open(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        if (fd >= 0 && !fstat(fd, &st) && (st.st_uid == 0 || st.st_uid == 501) && !fchown(fd, 501, 501) && !fchmod(fd, 0755)) return fd;
+        if (fd >= 0 && !fstat(fd, &st) && (st.st_uid == 0 || st.st_uid == owner)
+            && (geteuid() || !fchown(fd, 501, 501)) && !fchmod(fd, 0755)) return fd;
         if (fd >= 0) close(fd); else unlink(at);
     }
     fail(@"cannot create %@", path);
@@ -1554,7 +1556,7 @@ static void saveDecryptedOriginal(const App &a, NSString *copy, unsigned long lo
         say(@"  keeping the decrypted original");
         encore_write_ipa(copy.fileSystemRepresentation, ipa.fileSystemRepresentation);
         chmod(ipa.fileSystemRepresentation, 0644);
-        if (chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
+        if (!geteuid() && chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
         if (renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation)) fail(@"cannot keep %@: %s", name, strerror(errno));
         close(folder); folder = -1; unlink(ipa.fileSystemRepresentation);      // gone with the rename
         say(@"  %@", [kDecryptedExports stringByAppendingPathComponent:name]);
@@ -1616,7 +1618,7 @@ static NSString *exportApp(const App &a) {
         NSString *name = exportFileName(a, @"Encore");
         NSString *ipa = [work stringByAppendingPathComponent:@"export.ipa"];
         encore_write_ipa(copy.fileSystemRepresentation, ipa.fileSystemRepresentation);
-        chmod(ipa.fileSystemRepresentation, 0644); if (chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
+        chmod(ipa.fileSystemRepresentation, 0644); if (!geteuid() && chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
         finishing();
         int folder = libraryFolder(@"Patched"), failed = renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation), why = errno; close(folder);
         if (failed) fail(@"cannot keep %@: %s", name, strerror(why));
