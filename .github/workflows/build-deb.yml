@@ -1,0 +1,113 @@
+name: Build test deb (Issue 1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the test package
+        default: 0.6.5+issue1
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-deb.yml'
+      - 'scripts/pack_test_deb.py'
+      - 'tweak/patcher/**'
+      - 'tweak/app/**'
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ldid
+        run: |
+          set -euo pipefail
+          if [ "$(uname -m)" = "arm64" ]; then arch=arm64; else arch=x86_64; fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_${arch}" -o "$RUNNER_TEMP/bin/ldid"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/ldid" 2>&1 | head -n 1 || true
+
+      - name: Build control app
+        run: bash tweak/app/build_app.sh
+
+      - name: Build encore-patch
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from apple_platform import target_platform
+
+          sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+          names = ('metallib.cpp', 'fixups.cpp', 'processor.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'main.mm')
+          sources = [str(Path('tweak/patcher') / name) for name in names]
+          out_dir = Path('build/ci-deb')
+          out_dir.mkdir(parents=True, exist_ok=True)
+          for arch, number in (('iphoneos-arm', 0), ('iphoneos-arm64', 1), ('iphoneos-arm64e', 2)):
+              out = out_dir / ('encore-patch-' + arch)
+              subprocess.run(['clang++', '-target', 'arm64-apple-ios15.0', '-isysroot', sdk, '-mcpu=apple-a9',
+                              '-fobjc-arc', *sources, '-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers',
+                              '-framework', 'Foundation', '-framework', 'Security', '-lz', '-std=c++17',
+                              '-DENCORE_JAILBREAK=%d' % number, '-o', str(out)], check=True)
+              target_platform(out, device=True, minimum=0x0f0000)
+              subprocess.run(['strip', '-x', str(out)], check=True)
+              subprocess.run(['ldid', '-S', 'tweak/patcher/entitlements.plist', str(out)], check=True)
+              print('built %s (%d bytes)' % (out, out.stat().st_size))
+          PY
+
+      - name: Pack test debs
+        env:
+          VERSION: ${{ inputs.version || '0.6.5+issue1' }}
+        run: |
+          set -euo pipefail
+          for arch in iphoneos-arm iphoneos-arm64 iphoneos-arm64e; do
+            python3 scripts/pack_test_deb.py --arch "$arch" --version "$VERSION" \
+              --patcher "build/ci-deb/encore-patch-$arch" --app build/app/EncoreLite.app --out-dir build/ci-deb
+          done
+          ls -lh build/ci-deb/*.deb
+
+      - name: Check package contents
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import pack_test_deb as p
+
+          for deb in sorted(Path('build/ci-deb').glob('dev.px86.encore-lite_*.deb')):
+              entries = dict(p.read_ar(deb.read_bytes()))
+              data = p.read_tar(entries['data.tar.xz'])
+              control = p.read_tar(entries['control.tar.xz'])
+              files = {name: body for name, _, isdir, body in data if not isdir}
+              control_text = next(body for name, _, _, body in control if name == './control').decode()
+              md5 = next(body for name, _, _, body in control if name == './md5sums').decode()
+              assert 'Version: ' in control_text
+              patch = next(body for name, body in files.items() if name.endswith('usr/bin/encore-patch'))
+              assert patch[:4] == b'\xcf\xfa\xed\xfe', patch[:4]
+              app = next(body for name, body in files.items() if name.endswith('/Applications/EncoreLite.app/EncoreLite'))
+              assert app[:4] == b'\xcf\xfa\xed\xfe'
+              hashes = dict(line.split(None, 1)[::-1] for line in md5.splitlines())
+              for name, body in files.items():
+                  assert hashlib.md5(body).hexdigest() == hashes[name[2:]].strip(), name
+              print(deb.name, 'ok', len(files), 'files')
+          PY
+
+      - name: Upload test debs
+        uses: actions/upload-artifact@v4
+        with:
+          name: encore-lite-test-deb-${{ inputs.version || 'issue1' }}
+          path: build/ci-deb/dev.px86.encore-lite_*.deb
+          if-no-files-found: error
