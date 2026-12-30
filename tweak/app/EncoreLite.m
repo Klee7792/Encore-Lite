@@ -2,6 +2,7 @@
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
 //   Keep decrypted original IPA   on by default: while the file kKeepDecryptedFile exists, encore-patch keeps no decrypted copy of the App Store files
+//   Saved decrypted IPAs   the decrypted originals encore-patch kept in Documents/Encore-Lite/Decrypted, shared or deleted one by one
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
@@ -1108,6 +1109,78 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
+// The decrypted originals that encore-patch keeps in Documents/Encore-Lite/Decrypted, the newest first.
+static NSArray<NSDictionary *> *decryptedExports(void) {
+    NSFileManager *files = NSFileManager.defaultManager; NSMutableArray *out = [NSMutableArray array];
+    for (NSString *name in [files contentsOfDirectoryAtPath:kDecryptedExports error:nil]) {
+        if (![name.pathExtension isEqual:@"ipa"]) continue;
+        NSString *path = [kDecryptedExports stringByAppendingPathComponent:name];
+        NSDictionary *attributes = [files attributesOfItemAtPath:path error:nil];
+        if (![attributes[NSFileType] isEqual:NSFileTypeRegular]) continue;
+        NSDate *modified = [attributes[NSFileModificationDate] isKindOfClass:NSDate.class] ? attributes[NSFileModificationDate] : NSDate.distantPast;
+        [out addObject:@{@"name": name, @"path": path, @"size": attributes[NSFileSize] ?: @0, @"modified": modified}];
+    }
+    return [out sortedArrayUsingComparator:^(NSDictionary *a, NSDictionary *b) { return [b[@"modified"] compare:a[@"modified"]]; }];
+}
+
+// What is saved there, with the share sheet or a swipe. Each row is a file, a tap shares it (Save to Files is in the sheet), swiping left deletes it.
+@interface DecryptedController : UITableViewController
+@end
+@implementation DecryptedController { NSArray<NSDictionary *> *_files; }
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = EL(@"keep.files"); }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; _files = decryptedExports(); [self.tableView reloadData]; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)_files.count, 1); }
+// As Filza and DumpDecrypter show a folder, without /private.
+- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return @"/var/mobile/Documents/Encore-Lite/Decrypted"; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
+    if (!_files.count) {
+        content.text = EL(@"keep.files.empty"); content.textProperties.color = UIColor.secondaryLabelColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else {
+        NSDictionary *file = _files[at.row];
+        content.text = file[@"name"]; content.secondaryText = sizeText([file[@"size"] unsignedLongLongValue]);
+        content.textProperties.numberOfLines = 1; content.textProperties.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    }
+    cell.contentConfiguration = content;
+    return cell;
+}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)at {
+    [table deselectRowAtIndexPath:at animated:YES];
+    if (at.row >= (NSInteger)_files.count) return;
+    UITableViewCell *cell = [table cellForRowAtIndexPath:at];
+    NSURL *url = [NSURL fileURLWithPath:_files[at.row][@"path"]];
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    share.popoverPresentationController.sourceView = cell; share.popoverPresentationController.sourceRect = cell.bounds;
+    [self presentViewController:share animated:YES completion:nil];
+}
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)table trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)at {
+    if (at.row >= (NSInteger)_files.count) return nil;
+    NSDictionary *file = _files[at.row];
+    UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:EL(@"delete")
+        handler:^(UIContextualAction *action, UIView *view, void (^done)(BOOL)) {
+            NSError *error = nil;
+            if (![NSFileManager.defaultManager removeItemAtPath:file[@"path"] error:&error]) {
+                done(NO);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    UIAlertController *alert = [UIAlertController alertControllerWithTitle:EL(@"error.operation") message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction actionWithTitle:EL(@"ok") style:UIAlertActionStyleDefault handler:nil]];
+                    [self presentViewController:alert animated:YES completion:nil];
+                });
+                return;
+            }
+            self->_files = decryptedExports(); [table reloadData]; done(YES);
+        }];
+    UISwipeActionsConfiguration *swipe = [UISwipeActionsConfiguration configurationWithActions:@[remove]];
+    swipe.performsFirstActionWithFullSwipe = NO;
+    return swipe;
+}
+@end
+
 // First the patched apps, then those that run here without a patch. One of these is updated only after it was picked: encore-patch notes that, and
 // EncoreInstaller lets the App Store have the newer version of it.
 @interface NewerController : UITableViewController
@@ -1535,7 +1608,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         case SectionUpdateAll: return !_updates.on && [self updatable].count;
         case SectionNewer: return _switch.on;
         case SectionApps: return MAX((NSInteger)_rows.count, 1);
-        case SectionKeep: return 1;
+        case SectionKeep: return 2;
         case SectionDecryptDay: return hasDecryptDay();
         case SectionFiles: return 2;
         case SectionLogs: return 4;
@@ -1587,6 +1660,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionDecryptDay) {
         content.text = EL(@"store.downloads");
         cell.accessoryView = _decryptDay;
+    } else if (kind == SectionKeep && at.row == 1) {
+        content = [UIListContentConfiguration valueCellConfiguration];
+        content.text = EL(@"keep.files"); content.secondaryText = [NSString stringWithFormat:@"%lu", (unsigned long)decryptedExports().count];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionKeep) {
         content.text = EL(@"keep.decrypted");
         cell.accessoryView = _keep;
@@ -1665,6 +1743,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionFile) [self chooseFile];
     if (kind == SectionOff) self.tabBarController.selectedIndex = TabSettings;
     if (kind == SectionFiles) [self.navigationController pushViewController:at.row == 1 ? [VersionsController new] : [StoredController new] animated:YES];
+    if (kind == SectionKeep && at.row == 1) [self.navigationController pushViewController:[DecryptedController new] animated:YES];
     if (kind == SectionLogs && at.row == 1) [self.navigationController pushViewController:[CrashController new] animated:YES];
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
     if (kind == SectionLogs && at.row == 3 && !_asked[kClear]) [self confirmClearing];

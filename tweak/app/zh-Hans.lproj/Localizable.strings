@@ -28,6 +28,8 @@
 "keep.decrypted" = "保留原版解密 IPA";
 "keep.decrypted.on" = "打补丁时，将解密后的 App Store 原版保存为 IPA，放在 Documents/Encore-Lite/Decrypted，保留 24 小时。";
 "keep.decrypted.off" = "打补丁时不保存解密后的原版 IPA。";
+"keep.files" = "已保存的原版解密 IPA";
+"keep.files.empty" = "没有已保存的原版解密 IPA";
 "updates" = "自动更新补丁";
 "updates.on" = "Encore Lite 更新后，会自动更新已打补丁的 App。";
 "updates.off" = "已打补丁的 App 会保留现有补丁，直到你在“App 列表”中更新。新安装的 App 仍会自动打补丁。";

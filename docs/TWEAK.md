@@ -343,6 +343,10 @@ Store Original" puts the encrypted ones back.
 - Not fatal: without room (`size * 2 + 300 MB`) or when packing fails, the log says so and patching goes on.
 - Works on iOS 15 too: it does not go through `ELCapExport`.
 
+In "Settings", right below the switch, "Saved Decrypted IPAs" opens the list of the `.ipa` files in that folder: each row is a file
+with its size, a tap opens the share sheet (Save to Files, for example), a left swipe deletes the file, and the folder is shown below
+the list. It is there also while the switch is off, for the files that were saved before.
+
 ### Exporting a patched IPA (`Patched`)
 
 "Export Patched IPA" in the control app, or `encore-patch export <bundle id>` (iOS 16 and 17), makes an IPA that runs without the package, and

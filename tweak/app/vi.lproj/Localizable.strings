@@ -28,6 +28,8 @@
 "keep.decrypted" = "Giữ IPA gốc đã giải mã";
 "keep.decrypted.on" = "Khi vá ứng dụng, các tệp gốc App Store đã giải mã được lưu thành tệp IPA trong Documents/Encore-Lite/Decrypted và giữ lại một ngày.";
 "keep.decrypted.off" = "Không lưu tệp gốc App Store đã giải mã khi vá ứng dụng.";
+"keep.files" = "IPA gốc đã giải mã đã lưu";
+"keep.files.empty" = "Không có IPA gốc đã giải mã nào được lưu";
 "updates" = "Tự động cập nhật bản vá";
 "updates.on" = "Ứng dụng đã vá sẽ tự được cập nhật sau khi Encore Lite cập nhật.";
 "updates.off" = "Ứng dụng đã vá giữ bản vá hiện tại cho đến khi bạn cập nhật trong mục Ứng dụng. Ứng dụng mới cài vẫn được tự động vá.";
