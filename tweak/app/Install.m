@@ -2,6 +2,7 @@
 #import "../DecryptDayMode.h"
 #import "../Localization.h"
 #import "Install.h"
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <objc/message.h>
 #include <unistd.h>
@@ -184,6 +185,18 @@ NSString *EncoreUninstall(NSString *identifier) {
     NSError *error = nil;
     BOOL ok = ((BOOL (*)(id, SEL, NSString *, NSDictionary *, NSError **, id))objc_msgSend)(workspace, run, identifier, nil, &error, nil);
     NSLog(@"encore-delete: %@ %d %@", identifier, ok, error);
+    return ok ? nil : error.localizedDescription ?: EL(@"install.unknown");
+}
+
+NSString *EncoreOffload(NSString *identifier) {
+    if (!identifier.length || ELAppleIdentifier(identifier) || [identifier isEqual:NSBundle.mainBundle.bundleIdentifier]) return EL(@"uninstall.unsupported");
+    (void)dlopen("/System/Library/PrivateFrameworks/InstallCoordination.framework/InstallCoordination", RTLD_LAZY);
+    Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
+    SEL run = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:error:");
+    if (!coordinator || ![coordinator respondsToSelector:run]) return EL(@"uninstall.unsupported");
+    NSError *error = nil;
+    BOOL ok = ((BOOL (*)(id, SEL, NSString *, unsigned long long, BOOL, NSError **))objc_msgSend)(coordinator, run, identifier, 1, YES, &error);
+    NSLog(@"encore-offload: %@ %d %@", identifier, ok, error);
     return ok ? nil : error.localizedDescription ?: EL(@"install.unknown");
 }
 

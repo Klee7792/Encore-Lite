@@ -298,9 +298,13 @@ putting the App Store's files back, so an app stopped then has those; an export 
 
 "Delete App" has iOS uninstall the app with its data. `encore-patch` then forgets the files it kept.
 
+"Offload App" in the app's menu is Settings' "Offload App" (`IXAppInstallCoordinator` in `EncoreOffload`): iOS removes the app itself but
+keeps its documents, data and Home Screen icon, and the App Store downloads it again later. `encore-patch` then drops the patch record
+(`forget` in `encore-choices`), so the next download is a new one and is looked at from the start. It is shown for apps the App Store knows.
+
 To get a version of an app that works instead of a patch that does not, turn "App Store compatibility" off in "Settings", offload the app
-(keeping its data), and download it again from the App Store: the phone reports its own iOS then, so the store offers the last version
-for it. Apps that are patched already keep working. Turn compatibility on again to patch new apps.
+with "Offload App" (keeping its data), and download it again from the App Store: the phone reports its own iOS then, so the store offers
+the last version for it. Apps that are patched already keep working. Turn compatibility on again to patch new apps.
 
 ## Apps from an IPA file
 

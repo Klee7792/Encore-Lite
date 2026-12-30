@@ -6,7 +6,7 @@
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
-//   Apps                      those that need a newer iOS and what became of them, with Patch, Stop, Restore and Delete for each
+//   Apps                      those that need a newer iOS and what became of them, with Patch, Stop, Restore, Offload and Delete for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
 //   Stored Files              the App Store files that encore-patch keeps to restore an app, and its temporary folders
 //   Clear Logs                empties those logs
@@ -1303,6 +1303,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSMutableSet<NSString *> *_stopping;        // those of them that are to be stopped
     NSMutableDictionary<NSString *, NSNumber *> *_deleting;      // and whether iOS has deleted them
+    NSMutableDictionary<NSString *, NSNumber *> *_offloading;    // the same for apps that iOS is offloading (keeps their data)
     NSCache<NSString *, UIImage *> *_icons;
     UISwitch *_switch, *_updates, *_hide, *_keep, *_decryptDay;
     UISearchController *_search;
@@ -1312,7 +1313,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     BOOL _exporting;
 }
 - (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; _files = [NSMutableArray array]; _stopping = [NSMutableSet set]; _deleting = [NSMutableDictionary dictionary]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; _files = [NSMutableArray array]; _stopping = [NSMutableSet set]; _deleting = [NSMutableDictionary dictionary]; _offloading = [NSMutableDictionary dictionary]; }
     return self;
 }
 - (void)viewDidLoad {
@@ -1395,6 +1396,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     _apps = apps; _working = working;
     for (NSString *identifier in _stopping.allObjects) if (!_asked[identifier]) { [_stopping removeObject:identifier]; changed = YES; }
     for (NSString *identifier in _deleting.allKeys) if (_deleting[identifier].boolValue && ![self listed:identifier]) [_deleting removeObjectForKey:identifier];
+    for (NSString *identifier in _offloading.allKeys) if (_offloading[identifier].boolValue && ![self listed:identifier]) [_offloading removeObjectForKey:identifier];
     // An installed one is like the others as soon as encore-patch lists it.
     for (NSMutableDictionary *app in _files.copy) if ([app[@"installed"] boolValue] && ([self listed:app[@"id"]] || !_asked[app[@"id"]])) { [_files removeObject:app]; changed = YES; }
     if (changed) [self reload];
@@ -1453,7 +1455,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     for (int i = 0; i < 4; i++) [ranks addObject:[NSMutableArray array]];
     for (NSDictionary *app in found) {
         const NSInteger rank = [self rank:app];
-        if (_deleting[app[@"id"]].boolValue) continue;
+        if (_deleting[app[@"id"]].boolValue || _offloading[app[@"id"]].boolValue) continue;
         if (hides && rank > 1 && [text(app[@"state"]) isEqual:@"runs"]) { _hidden++; continue; }
         if (searched.length && [text(app[@"name"]) rangeOfString:searched options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location == NSNotFound) continue;
         [ranks[rank] addObject:app];
@@ -1572,6 +1574,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     *color = UIColor.secondaryLabelColor;
     NSDictionary *file = [self fileOf:identifier];
     if (_deleting[identifier]) return EL(@"delete.now");
+    if (_offloading[identifier]) return EL(@"uninstall.now");
     if ([_stopping containsObject:identifier]) return [_working[@"id"] isEqual:identifier] ? EL(@"stop.now") : EL(@"stop.queued");
     if (file && ![file[@"installed"] boolValue]) return file[@"says"];
     if ([_working[@"id"] isEqual:identifier]) {
@@ -1759,7 +1762,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableArray<NSString *> *found = [NSMutableArray array];
     for (NSDictionary *app in _apps) {
         NSString *identifier = app[@"id"];
-        if ([text(app[@"state"]) isEqual:@"outdated"] && !_asked[identifier] && !_deleting[identifier] && ![_working[@"id"] isEqual:identifier]) [found addObject:identifier];
+        if ([text(app[@"state"]) isEqual:@"outdated"] && !_asked[identifier] && !_deleting[identifier] && !_offloading[identifier] && ![_working[@"id"] isEqual:identifier]) [found addObject:identifier];
     }
     return found;
 }
@@ -1786,7 +1789,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 
 - (void)choose:(NSDictionary *)app from:(UIView *)cell {
     NSString *identifier = app[@"id"], *state = text(app[@"state"]); UIColor *color;
-    if (_deleting[identifier] || [_stopping containsObject:identifier]) return;
+    if (_deleting[identifier] || _offloading[identifier] || [_stopping containsObject:identifier]) return;
     if ([self fileOf:identifier] || [_working[@"id"] isEqual:identifier] || _asked[identifier]) { [self chooseStopping:app from:cell]; return; }
     NSMutableString *message = [NSMutableString stringWithFormat:EL(@"apps.version"), text(app[@"version"]), text(app[@"minimum"]), [self describe:app color:&color]];
     if ([app[@"date"] isKindOfClass:NSDate.class])
@@ -1818,6 +1821,9 @@ static NSString *const kClear = @"logs";    // a request without an app
     // For an app that runs without Encore Lite: nothing to put back, only not to patch it.
     if ([@[@"waiting", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.skip") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"leave"]; }]];
+    // Offload: only for an app the App Store knows, whose data can come back with a new download.
+    if (text(versionNotes()[identifier][@"track"]).length)
+        [sheet addAction:[UIAlertAction actionWithTitle:EL(@"uninstall.app") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self confirmOffloading:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"delete.app") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmDeleting:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = cell; sheet.popoverPresentationController.sourceRect = cell.bounds;
@@ -1857,6 +1863,31 @@ static NSString *const kClear = @"logs";    // a request without an app
     [self ask:identifier to:@"stop"];
     if (_asked[identifier]) [_stopping addObject:identifier];
     [self reload];
+}
+// "Offload App": iOS removes the app itself but keeps its documents and data, as Settings does. With "App Store compatibility" off,
+// the next download is the version for this iOS, and the patch record is dropped so it starts over.
+- (void)confirmOffloading:(NSDictionary *)app {
+    NSString *identifier = app[@"id"];
+    NSString *message = EL(@"uninstall.warning");
+    if (reportsNewer()) message = [message stringByAppendingFormat:@"\n\n%@", EL(@"uninstall.compat")];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"uninstall.title"), app[@"name"]]
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"uninstall.confirm") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [self refresh];
+        if ([self->_working[@"id"] isEqual:identifier]) { [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), app[@"name"]] because:EL(@"delete.busy")]; return; }
+        self->_offloading[identifier] = @NO;
+        [self reload];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSString *error = EncoreOffload(identifier);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error) { [self->_offloading removeObjectForKey:identifier]; [self tell:[NSString stringWithFormat:EL(@"uninstall.failed"), app[@"name"]] because:error]; }
+                else { (void)ask(identifier, @"forget"); self->_offloading[identifier] = @YES; [self->_icons removeObjectForKey:identifier]; askForList(); }
+                [self reload];
+            });
+        });
+    }]];
+    [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)confirmDeleting:(NSDictionary *)app {
     NSString *identifier = app[@"id"];
