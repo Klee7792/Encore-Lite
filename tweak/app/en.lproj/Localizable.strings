@@ -28,8 +28,8 @@
 "keep.decrypted" = "Keep decrypted original IPA";
 "keep.decrypted.on" = "While an app is patched, the decrypted App Store files are saved as an IPA in Documents/Encore-Lite/Decrypted for a day.";
 "keep.decrypted.off" = "The decrypted App Store files are not saved when an app is patched.";
-"keep.files" = "Saved Decrypted IPAs";
-"keep.files.empty" = "No saved decrypted IPAs";
+"keep.files" = "Original Decrypted IPAs";
+"keep.files.empty" = "No original decrypted IPAs";
 "updates" = "Update patches automatically";
 "updates.on" = "Patched apps are updated by themselves after an update of Encore Lite.";
 "updates.off" = "Patched apps keep their patch until you update it in Apps. New apps are still patched by themselves.";

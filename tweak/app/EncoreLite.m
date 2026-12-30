@@ -2,7 +2,7 @@
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
 //   Keep decrypted original IPA   on by default: while the file kKeepDecryptedFile exists, encore-patch keeps no decrypted copy of the App Store files
-//   Saved decrypted IPAs   the decrypted originals encore-patch kept in Documents/Encore-Lite/Decrypted, shared or deleted one by one
+//   Original decrypted IPAs   the decrypted originals encore-patch kept in Documents/Encore-Lite/Decrypted, shared or deleted one by one
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
