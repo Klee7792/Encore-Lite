@@ -1,6 +1,7 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
+//   Keep decrypted original IPA   on by default: while the file kKeepDecryptedFile exists, encore-patch keeps no decrypted copy of the App Store files
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
@@ -13,6 +14,7 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 #import "../DecryptDayMode.h"
+#import "../KeepDecrypted.h"
 #import "../Capabilities.h"
 #import "../PatchedApps.h"
 #import <UIKit/UIKit.h>
@@ -34,6 +36,7 @@
 
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
+static NSString *const kKeepDecryptedFile = @"/private/var/tmp/encore-keep-decrypted.off";       // KeepDecrypted.h
 // What the user keeps in Documents/Encore-Lite (patcher/main.mm writes it, owned by mobile like this app).
 static NSString *const kDecryptedExports = @"/private/var/mobile/Documents/Encore-Lite/Decrypted";
 static NSString *const kPatchedExports = @"/private/var/mobile/Documents/Encore-Lite/Patched";
@@ -390,8 +393,8 @@ static void removeOldIPAs(void) {
 }
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
-    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
+    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nKeep decrypted original IPA: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), ELKeepDecryptedOn() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
     NSDictionary *active = workingNow();
     NSDate *started = active[@"stepStarted"];
     if (active && [started isKindOfClass:NSDate.class])
@@ -1202,10 +1205,10 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 @end
 
 typedef NS_ENUM(NSInteger, Tab) { TabApps, TabTroubleshooting, TabSettings };
-enum { SectionOff, SectionFile, SectionNewer, SectionUpdateAll, SectionApps, SectionSwitch, SectionDecryptDay, SectionUpdates, SectionHide, SectionFiles, SectionLogs };
+enum { SectionOff, SectionFile, SectionNewer, SectionUpdateAll, SectionApps, SectionSwitch, SectionKeep, SectionDecryptDay, SectionUpdates, SectionHide, SectionFiles, SectionLogs };
 static NSArray<NSNumber *> *sectionsOf(Tab tab) {
     return tab == TabApps ? @[@(SectionOff), @(SectionFile), @(SectionNewer), @(SectionUpdateAll), @(SectionApps)]
-        : tab == TabSettings ? @[@(SectionSwitch), @(SectionUpdates), @(SectionHide), @(SectionDecryptDay)] : @[@(SectionFiles), @(SectionLogs)];
+        : tab == TabSettings ? @[@(SectionSwitch), @(SectionUpdates), @(SectionHide), @(SectionKeep), @(SectionDecryptDay)] : @[@(SectionFiles), @(SectionLogs)];
 }
 static NSString *const kShowNative = @"ShowNativeApps";         // in this app's own settings; hidden unless it is set
 static BOOL hidesNative(void) { return ![NSUserDefaults.standardUserDefaults boolForKey:kShowNative]; }
@@ -1228,7 +1231,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableSet<NSString *> *_stopping;        // those of them that are to be stopped
     NSMutableDictionary<NSString *, NSNumber *> *_deleting;      // and whether iOS has deleted them
     NSCache<NSString *, UIImage *> *_icons;
-    UISwitch *_switch, *_updates, *_hide, *_decryptDay;
+    UISwitch *_switch, *_updates, *_hide, *_keep, *_decryptDay;
     UISearchController *_search;
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     DownloadVC *_download;
@@ -1251,6 +1254,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
     _hide = [UISwitch new];
     [_hide addTarget:self action:@selector(switchedHiding) forControlEvents:UIControlEventValueChanged];
+    _keep = [UISwitch new];
+    [_keep addTarget:self action:@selector(switchedKeepDecrypted) forControlEvents:UIControlEventValueChanged];
     if (_part == TabApps) {
         _search = [[UISearchController alloc] initWithSearchResultsController:nil];
         _search.searchResultsUpdater = self; _search.obscuresBackgroundDuringPresentation = NO;
@@ -1281,7 +1286,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [super viewWillAppear:animated];
     [self readSettings]; [self reload];
 }
-- (void)readSettings { _switch.on = reportsNewer(); _updates.on = updatesByItself(); _hide.on = hidesNative(); [self showDecryptDay]; }
+- (void)readSettings { _switch.on = reportsNewer(); _updates.on = updatesByItself(); _hide.on = hidesNative(); _keep.on = ELKeepDecryptedOn(); [self showDecryptDay]; }
 - (void)reload {
     _rows = [self rows];
     // One without rows would still take some room.
@@ -1482,6 +1487,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error) { [_updates setOn:updatesByItself() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self reload];
 }
+- (void)switchedKeepDecrypted {
+    NSString *error = setSwitch(kKeepDecryptedFile, _keep.on);
+    if (error) { [_keep setOn:ELKeepDecryptedOn() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
+    [self reload];
+}
 
 // What a row says about an app.
 - (NSString *)describe:(NSDictionary *)app color:(UIColor **)color {
@@ -1513,7 +1523,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if ([state isEqual:@"failed"]) { *color = UIColor.systemRedColor; return [NSString stringWithFormat:EL(@"status.failed"), ELReason(text(app[@"reason"]))]; }
     if ([state isEqual:@"changed"]) { *color = UIColor.systemOrangeColor; return EL(@"status.changed"); }
-    if ([app[@"storeOff"] boolValue] && [@[@"restored", @"runs"] containsObject:state]) { *color = UIColor.systemOrangeColor; return EL(@"status.storeOff"); }
     return @{@"waiting": EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs")}[state] ?: EL(@"status.unreadable");
 }
 - (NSInteger)kind:(NSInteger)section { return _sections[section].integerValue; }
@@ -1526,6 +1535,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         case SectionUpdateAll: return !_updates.on && [self updatable].count;
         case SectionNewer: return _switch.on;
         case SectionApps: return MAX((NSInteger)_rows.count, 1);
+        case SectionKeep: return 1;
         case SectionDecryptDay: return hasDecryptDay();
         case SectionFiles: return 2;
         case SectionLogs: return 4;
@@ -1552,6 +1562,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         return hint.length ? hint : nil;
     }
     if (section == SectionDecryptDay) return _decryptDay.on ? EL(@"store.downloads.on") : EL(@"store.downloads.off");
+    if (section == SectionKeep) return _keep.on ? EL(@"keep.decrypted.on") : EL(@"keep.decrypted.off");
     if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
     return _switch.on ? EL(@"store.enabled")
@@ -1576,6 +1587,9 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionDecryptDay) {
         content.text = EL(@"store.downloads");
         cell.accessoryView = _decryptDay;
+    } else if (kind == SectionKeep) {
+        content.text = EL(@"keep.decrypted");
+        cell.accessoryView = _keep;
     } else if (kind == SectionFile) {
         content.text = EL(@"import");
         content.textProperties.numberOfLines = 1; content.textProperties.adjustsFontSizeToFitWidth = YES; content.textProperties.minimumScaleFactor = 0.7;
@@ -1725,8 +1739,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     // For an app that runs without Encore Lite: nothing to put back, only not to patch it.
     if ([@[@"waiting", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.skip") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"leave"]; }]];
-    if (![app[@"storeOff"] boolValue] && [@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])
-        [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.storeoff") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmStoreOff:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"delete.app") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmDeleting:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = cell; sheet.popoverPresentationController.sourceRect = cell.bounds;
@@ -1793,13 +1805,6 @@ static NSString *const kClear = @"logs";    // a request without an app
         message:EL(@"restore.warning") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"leave"]; }]];
-    [[self front] presentViewController:alert animated:YES completion:nil];
-}
-- (void)confirmStoreOff:(NSDictionary *)app {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"storeoff.title"), app[@"name"]]
-        message:EL(@"storeoff.warning") preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"storeoff.confirm") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"storeoff"]; }]];
     [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)confirmExporting:(NSDictionary *)app {

@@ -25,6 +25,9 @@
 "store.downloads" = "Tải từ decrypt.day";
 "store.downloads.on" = "Mọi ứng dụng đều có nút GET*, bấm vào sẽ cài bản đã giải mã từ decrypt.day.";
 "store.downloads.off" = "Ứng dụng được tải từ App Store và giải mã ngay trên thiết bị.";
+"keep.decrypted" = "Giữ IPA gốc đã giải mã";
+"keep.decrypted.on" = "Khi vá ứng dụng, các tệp gốc App Store đã giải mã được lưu thành tệp IPA trong Documents/Encore-Lite/Decrypted và giữ lại một ngày.";
+"keep.decrypted.off" = "Không lưu tệp gốc App Store đã giải mã khi vá ứng dụng.";
 "updates" = "Tự động cập nhật bản vá";
 "updates.on" = "Ứng dụng đã vá sẽ tự được cập nhật sau khi Encore Lite cập nhật.";
 "updates.off" = "Ứng dụng đã vá giữ bản vá hiện tại cho đến khi bạn cập nhật trong mục Ứng dụng. Ứng dụng mới cài vẫn được tự động vá.";
@@ -51,11 +54,6 @@
 "export.hint" = "Thao tác này tạo một tệp IPA đã giải mã và vá, chạy được mà không cần Encore Lite, trên %@. Cài nó bằng TrollStore hoặc công cụ ký tuỳ bạn chọn.\n\nMột số ứng dụng còn cần hook hàm của jailbreak và có thể bị crash nếu không có. Ứng dụng sẽ đóng trong lúc xuất.";
 "export.confirm" = "Xuất";
 "apps.skip" = "Không vá ứng dụng này";
-"apps.storeoff" = "Hủy vá App Store";
-"storeoff.title" = "Hủy vá App Store cho %@?";
-"storeoff.warning" = "Thao tác này khôi phục bản App Store nếu có thể, ngừng vá ứng dụng này và khiến App Store cung cấp phiên bản phù hợp với iOS này khi tải lại.\n\nHãy xóa ứng dụng rồi tải lại từ App Store.";
-"storeoff.confirm" = "Hủy vá App Store";
-"status.storeOff" = "Đã hủy vá App Store (App Store cung cấp bản cho iOS này)";
 "restore.title" = "Khôi phục %@?";
 "restore.warning" = "Ứng dụng sẽ đóng và lấy lại tệp gốc từ App Store. Trừ khi tự chạy được trên iOS này, ứng dụng sẽ không mở được cho đến khi bạn vá lại. Dữ liệu vẫn được giữ.";
 "restore" = "Khôi phục";

@@ -19,6 +19,7 @@
 #import "../Localization.h"
 #import "../AppleApps.h"
 #import "../Capabilities.h"
+#import "../KeepDecrypted.h"
 #import "../PatchedApps.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -132,9 +133,9 @@ static const uint64_t kHeaderLimit = 16384;                                // of
 static NSString *sEmbedded = kEmbedded;                                    // where rewriteApp has apps load them from; exportApp uses the short folder
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
 static NSString *const kWork = onPhone(@"/private/var/tmp");
+static NSString *const kKeepDecryptedOff = onPhone([NSString stringWithUTF8String:EL_KEEP_DECRYPTED_OFF_FILE]);   // while there: no decrypted original is kept (KeepDecrypted.h)
 static NSString *const kApps = onPhone(@"/var/containers/Bundle/Application");
 static NSString *const kPatchedList = jailbreakPath(EL_PATCHED_FILE);      // read by EncoreInstaller in appstored, and others: PatchedApps.h
-static NSString *const kStoreOffList = jailbreakPath(EL_STORE_OFF_FILE);   // App Store numbers whose store patch was cancelled: PatchedApps.h
 static NSString *const kLaunchState = onPhone(@"/private/var/tmp/encore-launch.plist");    // read by EncoreLaunch in SpringBoard: launch/Waiting.h
 // The control app (tweak/app/EncoreLite.m) asks for something by leaving a file here, named after the app (serveRequests). launchd
 // starts this program when one appears.
@@ -721,8 +722,6 @@ enum Condition { Store, Patched, Foreign, Unreadable };
 
 static NSString *recordFolder(NSString *identifier) { return [[kState stringByAppendingPathComponent:@"apps"] stringByAppendingPathComponent:identifier]; }
 static NSDictionary *recordOf(NSString *identifier) { return [NSDictionary dictionaryWithContentsOfFile:[recordFolder(identifier) stringByAppendingPathComponent:@"record.plist"]]; }
-static NSArray<NSString *> *storeOffList(void);
-static NSString *storeIDOf(const App &a);
 
 // A file for each app that waits, created by the control app before it installs the app. It has the path of the copy that is being
 // replaced, if there is one: that copy does not wait. launch/Waiting.h reads it too.
@@ -1560,7 +1559,10 @@ static NSString *exportFileName(const App &a, NSString *suffix) {
 }
 // What the App Store delivered, decrypted and before the rewrite: Documents/Encore-Lite/Decrypted. After patching this is the only
 // place the plain files are in (restoring puts the encrypted ones back). Not fatal: if there is no room, patching goes on.
+// The control app's "Keep decrypted original IPA" switch (KeepDecrypted.h): on unless its file is there.
+static bool keepsDecryptedOriginal(void) { return access(kKeepDecryptedOff.fileSystemRepresentation, F_OK) != 0; }
 static void saveDecryptedOriginal(const App &a, NSString *copy, unsigned long long size) {
+    if (!keepsDecryptedOriginal()) { say(@"  not keeping the decrypted original (switched off in Settings)"); return; }
     NSString *name = exportFileName(a, @"Decrypted"), *ipa = [NSString stringWithFormat:@"%@/encore-patch-%d/decrypted.ipa", kWork, getpid()];
     int folder = -1;
     try {
@@ -1757,7 +1759,6 @@ static bool byItself(const App &a, NSDictionary *here) {
 static void report() {
     static std::mutex one; std::lock_guard<std::mutex> lock(one);
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
-    NSArray<NSString *> *storeOff = storeOffList();
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")], *here = hereAlready();
     NSMutableArray *out = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
@@ -1778,8 +1779,6 @@ static void report() {
         NSMutableDictionary *entry = [@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum, @"state": state, @"restorable": @(ours && c != Store && !record[@"discarded"]),
                                         @"kept": @(keptBytes(a.identifier))} mutableCopy];
         if (kEmbeds && ours && [record[@"embedded"] count]) entry[@"libraries"] = @YES;          // "libraries" can be asked for
-        NSString *track = storeIDOf(a);
-        if (track.length) entry[@"storeOff"] = @([storeOff containsObject:track]);
         entry[@"version"] = infoOf(a.path)[@"CFBundleShortVersionString"] ?: a.version;
         if (c == Patched && ours && [record[@"date"] isKindOfClass:NSDate.class]) entry[@"date"] = record[@"date"];
         if (failed) { entry[@"reason"] = failure[@"reason"] ?: @""; entry[@"tries"] = @([failure[@"tries"] intValue]); }
@@ -1936,32 +1935,6 @@ static bool pick(NSString *identifier, bool picked) {
     tell(@"here.plist", here);
     return true;
 }
-// The App Store's number of an app (iTunesMetadata.plist beside it, or what noteVersions saw). nil for one that is not from the App Store.
-static NSString *storeIDOf(const App &a) {
-    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[a.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
-    id track = metadata[@"itemId"];
-    if (track && [[NSString stringWithFormat:@"%@", track] longLongValue] > 0) return [NSString stringWithFormat:@"%@", track];
-    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:statePath(@"versions.plist")];
-    NSString *known = text(notes[a.identifier][@"track"]);
-    return known.longLongValue > 0 ? known : nil;
-}
-static NSArray<NSString *> *storeOffList(void) {
-    NSArray *items = [NSArray arrayWithContentsOfFile:kStoreOffList];
-    return [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"[0-9]+"]] ?: @[];
-}
-// Adds or removes the app's number in store-off.plist, which EncoreInstaller reads for purchases also after the app was deleted.
-// Only an app from the App Store has a number; one from an IPA file cannot be told to the App Store anyway.
-static void setStoreOff(NSString *identifier, bool off) {
-    NSString *track = nil;
-    for (auto &a : installedApps()) if ([a.identifier isEqual:identifier]) { track = storeIDOf(a); break; }
-    if (!track.length) return;
-    NSMutableArray<NSString *> *items = [NSMutableArray arrayWithArray:storeOffList()];
-    [items removeObject:track]; if (off) [items addObject:track];
-    makeFolder(kStoreOffList.stringByDeletingLastPathComponent);
-    if (![items writeToFile:kStoreOffList atomically:YES]) fail(@"cannot write %@", kStoreOffList);
-    chmod(kStoreOffList.fileSystemRepresentation, 0644);
-    say(@"%@: App Store %@ %@", identifier, track, off ? @"asks for this iOS again" : @"may ask for a newer iOS");
-}
 static void setSkipped(NSString *identifier, bool skipped) {
     if (skipped) pick(identifier, false);
     NSString *path = statePath(@"skip.plist");
@@ -1973,7 +1946,6 @@ static void setSkipped(NSString *identifier, bool skipped) {
         NSMutableDictionary *here = [hereAlready() mutableCopy];
         if (here[identifier]) { [here removeObjectForKey:identifier]; tell(@"here.plist", here); }
     }
-    setStoreOff(identifier, skipped);
     publishNow();
 }
 
@@ -1997,8 +1969,7 @@ static void clearLogs() {
 }
 
 // The control app asks by leaving a file in kChoices, named after the app, that says "adapt" (patch it, or update its patch), "leave"
-// (as the App Store delivers it, from now on), "storeoff" (as "leave", and the App Store asks for this iOS for it, also after it is deleted),
-// "discard" (the kept files), "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
+// (as the App Store delivers it, from now on), "discard" (the kept files), "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
 // "clear-logs", or "clean", for what a run that was cut off left in kWork: automaticPass has just removed that when it gets here.
 // Anyone may write there, so whatever is in it is only a wish: nothing else can be asked for, and only for installed apps.
 // While this file is there, an app that is patched already is only updated when that is asked for. The control app makes and removes
@@ -2053,15 +2024,6 @@ static NSString *serve(NSString *identifier, NSString *action) {
         if (record && conditionOf(a) == Patched) restoreApp(identifier);
         setSkipped(identifier, true); forgetFailure(identifier);
         say(@"%@: left alone from now on", a.name);
-        return nil;
-    }
-    // "Cancel store patch": no patch any more, and the App Store is told the real iOS for this app, also after it is deleted.
-    if ([action isEqual:@"storeoff"]) {
-        if (record && conditionOf(a) == Patched && !record[@"discarded"]) {
-            try { restoreApp(identifier); } catch (const std::exception &e) { say(@"%@: %s", a.name, e.what()); }
-        }
-        setSkipped(identifier, true); forgetFailure(identifier);
-        say(@"%@: store patch cancelled; the App Store offers its version for %@ now", a.name, ELSystemName());
         return nil;
     }
     if ([action isEqual:@"want"]) {
@@ -2122,7 +2084,7 @@ static bool serveRequests() {
     for (NSString *identifier in requests()) @autoreleasepool {
         NSString *action = requestFor(identifier);
         remove([kChoices stringByAppendingPathComponent:identifier]);       // first, so that a request that ends badly is not repeated
-        if (![@[@"adapt", @"leave", @"storeoff", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const Stopped &) { publishNow(); continue; } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }

@@ -165,12 +165,6 @@ static NSString *identifierOf(id number) {
     id record = [[records alloc] initWithStoreItemIdentifier:item error:NULL];
     return !record || ([record respondsToSelector:@selector(isPlaceholder)] && [record isPlaceholder]) ? nil : [record bundleIdentifier];
 }
-// An app whose user cancelled the store patch (the control app's "取消商店补丁"): the real iOS is sent for it also after it was deleted, so a
-// download from the App Store is the last version that runs on this iPhone and not the one for a newer iOS. By its App Store number.
-static BOOL storeOff(id number) {
-    const long long item = [number respondsToSelector:@selector(longLongValue)] ? [number longLongValue] : 0;
-    return item > 0 && [ELStoreOffItems() containsObject:[NSString stringWithFormat:@"%lld", item]];
-}
 static __thread BOOL sTruth;                                // while the list of updates for such apps is asked for: hookList
 static NSString *const kTruth = @"EncoreLiteTruth";         // the same, noted in the request, which another thread sends
 
@@ -182,10 +176,9 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
         body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
         if (![body isKindOfClass:NSDictionary.class]) body = nil;
         NSString *identifier = identifierOf(body[@"salableAdamId"]);
-        if ((identifier && ![ELPatchedApps() containsObject:identifier]) || storeOff(body[@"salableAdamId"])) {
+        if (identifier && ![ELPatchedApps() containsObject:identifier]) {
             truth = YES;
-            os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@ is here and not patched, or the store patch is cancelled; asking for it as iOS %{public}@",
-                   identifier ?: [NSString stringWithFormat:@"item %@", body[@"salableAdamId"]], sRealVersion);
+            os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@ is here and not patched, asking for it as iOS %{public}@", identifier, sRealVersion);
         }
     }
     request = withStoreAgent(request, truth);

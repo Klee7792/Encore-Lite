@@ -298,10 +298,9 @@ putting the App Store's files back, so an app stopped then has those; an export 
 
 "Delete App" has iOS uninstall the app with its data. `encore-patch` then forgets the files it kept.
 
-"取消商店补丁" ("Cancel Store Patch", `storeoff` in `encore-choices`) is for an app whose patch does not work: it restores the App Store
-files when they are kept, marks the app as left alone (`skip.plist`), and adds its App Store number to `/usr/share/encore-lite/store-off.plist`.
-For such an app EncoreInstaller sends the phone's real iOS to the App Store, also when the app has been deleted, so the next download is the last
-version for this iOS and not one for a newer one; the app is not patched automatically again. Patching it by hand removes the number again.
+To get a version of an app that works instead of a patch that does not, turn "App Store compatibility" off in "Settings", offload the app
+(keeping its data), and download it again from the App Store: the phone reports its own iOS then, so the store offers the last version
+for it. Apps that are patched already keep working. Turn compatibility on again to patch new apps.
 
 ## Apps from an IPA file
 
@@ -334,6 +333,9 @@ While `patchApp` decrypts an App Store app — and before anything is rewritten,
 `Documents/Encore-Lite/Decrypted/<Name>_<Version>-Decrypted.ipa`. `MinimumOSVersion`, `Info.plist`, the App Store's signature and every file are as
 they came, no library of Encore Lite is added. This is the only time the plain files exist: later the patched app holds them, and "Restore App
 Store Original" puts the encrypted ones back.
+
+"Keep decrypted original IPA" in "Settings" is on by default; turned off, `/private/var/tmp/encore-keep-decrypted.off`
+([KeepDecrypted.h](../tweak/KeepDecrypted.h)) is there and `patchApp` packs nothing, nor makes the folder.
 
 - Only for apps this run decrypted: not for one installed from a decrypted IPA or decrypt.day (it had no plaintext to reveal), and not for
   an update of a patched app (`updateApp`, which rewrites without decrypting).

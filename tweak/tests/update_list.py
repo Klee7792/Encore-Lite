@@ -67,9 +67,8 @@ DAEMON = r'''
 #import "PatchedApps.h"
 #include <objc/runtime.h>
 #define objc_getClass(name) (objc_getClass)(strcmp(name, "LSApplicationRecord") ? name : "MadeUpRecord")      // the Mac has a real one
-static NSArray *sPatched, *sStoreOff;
+static NSArray *sPatched;
 #define ELPatchedApps() sPatched
-#define ELStoreOffItems() sStoreOff
 #include "%s"
 #include <assert.h>
 // The daemon's own classes, as far as hookList() needs them. The numbers of the apps are their positions in `names`.
@@ -142,14 +141,6 @@ static void twoParts(void) {
         NSDictionary *body = [NSPropertyListSerialization propertyListWithData:withStoreVersion(buy).HTTPBody options:0 format:NULL error:nil];
         assert([body[@"osVersion"] isEqual:item == 1 || item == 3 ? @"16.7" : @"27.2"]);        // patched, and new: as the newer
     }
-    sStoreOff = @[@"4"];            // store patch cancelled for one that is not on the phone
-    for (int item = 1; item <= 4; item++) {
-        NSMutableURLRequest *buy = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://p1-buy.itunes.apple.com/buyProduct"]];
-        buy.HTTPMethod = @"POST"; buy.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:@{@"salableAdamId": @(item), @"osVersion": @"?"} format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
-        NSDictionary *body = [NSPropertyListSerialization propertyListWithData:withStoreVersion(buy).HTTPBody options:0 format:NULL error:nil];
-        assert([body[@"osVersion"] isEqual:item == 2 ? @"27.2" : @"16.7"]);
-    }
-    sStoreOff = nil;
     sPatched = nil;
 
     // Where the list is, for each kind of jailbreak, and what is in it.
@@ -158,9 +149,7 @@ static void twoParts(void) {
     assert([ELRootOf(@"/var/containers/Bundle/Application/.jbroot-0123/Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib") isEqual:@"/var/containers/Bundle/Application/.jbroot-0123"]);
     NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     assert(ELPatchedIn(file).count == 0 && [(@[@"b.b", @"no good", @"a.a"]) writeToFile:file atomically:YES]);
-    assert([ELPatchedIn(file) isEqual:(@[@"a.a", @"b.b"])]);
-    assert([(@[@"123", @"no good", @"45"]) writeToFile:file atomically:YES]);
-    assert([ELStoreOffIn(file) isEqual:(@[@"123", @"45"])]); unlink(file.fileSystemRepresentation);
+    assert([ELPatchedIn(file) isEqual:(@[@"a.a", @"b.b"])]); unlink(file.fileSystemRepresentation);
 }
 static int count(sqlite3 *db, const char *sql) { sqlite3_stmt *s; assert(!sqlite3_prepare_v2(db, sql, -1, &s, NULL)); assert(sqlite3_step(s) == SQLITE_ROW); int n = sqlite3_column_int(s, 0); sqlite3_finalize(s); return n; }
 static sqlite3 *make(NSString *path, const char *sql) { sqlite3 *db; assert(!sqlite3_open(path.UTF8String, &db) && !sqlite3_exec(db, sql, NULL, NULL, NULL)); return db; }

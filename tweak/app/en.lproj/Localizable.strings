@@ -25,6 +25,9 @@
 "store.downloads" = "decrypt.day downloads";
 "store.downloads.on" = "Every app gets a GET* button, which installs a decrypted copy from decrypt.day.";
 "store.downloads.off" = "Apps download from the App Store and are decrypted on this device.";
+"keep.decrypted" = "Keep decrypted original IPA";
+"keep.decrypted.on" = "While an app is patched, the decrypted App Store files are saved as an IPA in Documents/Encore-Lite/Decrypted for a day.";
+"keep.decrypted.off" = "The decrypted App Store files are not saved when an app is patched.";
 "updates" = "Update patches automatically";
 "updates.on" = "Patched apps are updated by themselves after an update of Encore Lite.";
 "updates.off" = "Patched apps keep their patch until you update it in Apps. New apps are still patched by themselves.";
@@ -51,11 +54,6 @@
 "export.hint" = "This makes a decrypted, patched IPA that runs without Encore Lite, on %@. Install it with TrollStore or a signing tool of your choice.\n\nSome apps also need the function hooks of a jailbreak and may crash without one. The app closes while it is exported.";
 "export.confirm" = "Export";
 "apps.skip" = "Don’t Patch This App";
-"apps.storeoff" = "Cancel Store Patch";
-"storeoff.title" = "Cancel the store patch for %@?";
-"storeoff.warning" = "This restores the App Store version if it can, stops patching this app, and makes the App Store offer the version that fits this iOS when you download it again.\n\nDelete the app, then download it again from the App Store.";
-"storeoff.confirm" = "Cancel Store Patch";
-"status.storeOff" = "Store patch cancelled (the App Store offers the version for this iOS)";
 "restore.title" = "Restore %@?";
 "restore.warning" = "The app closes and gets its App Store files back. Unless it works on this iOS by itself, it will not open until you patch it again. Its data stays.";
 "restore" = "Restore";

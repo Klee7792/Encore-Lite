@@ -17,7 +17,6 @@ on:
       - '.github/workflows/build-deb.yml'
       - 'scripts/pack_test_deb.py'
       - 'tweak/patcher/**'
-      - 'tweak/installer/**'
       - 'tweak/app/**'
       - 'tweak/*.h'
 
@@ -74,39 +73,6 @@ jobs:
               print('built %s (%d bytes)' % (out, out.stat().st_size))
           PY
 
-      - name: Build EncoreInstaller
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import subprocess, sys
-          from pathlib import Path
-          sys.path.insert(0, 'scripts')
-          from apple_platform import target_platform
-
-          sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
-          source = 'tweak/installer/EncoreInstaller.m'
-          common = ['-isysroot', sdk, '-fobjc-arc', source, '-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers',
-                    '-dynamiclib', '-framework', 'Foundation', '-framework', 'Security', '-lz', '-lsqlite3']
-          out_dir = Path('build/ci-deb')
-          out_dir.mkdir(parents=True, exist_ok=True)
-          for arch, root in (('iphoneos-arm', ''), ('iphoneos-arm64', '/var/jb'), ('iphoneos-arm64e', '')):
-              parts = []
-              for cpu, flags in (('arm64', ['-target', 'arm64-apple-ios15.0', '-mcpu=apple-a9']),
-                                 ('arm64e', ['-target', 'arm64e-apple-ios15.0', '-mcpu=apple-a12', '-fno-ptrauth-objc-class-ro'])):
-                  part = out_dir / ('EncoreInstaller-%s.%s.dylib' % (arch, cpu))
-                  subprocess.run(['clang', *flags, *common, '-install_name',
-                                  root + '/Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib', '-o', str(part)], check=True)
-                  target_platform(part, device=True, minimum=0x0f0000)
-                  subprocess.run(['strip', '-x', str(part)], check=True)
-                  parts.append(str(part))
-              out = out_dir / ('EncoreInstaller-%s.dylib' % arch)
-              subprocess.run(['lipo', '-create', *parts, '-output', str(out)], check=True)
-              for part in parts:
-                  Path(part).unlink()
-              subprocess.run(['ldid', '-S', str(out)], check=True)
-              print('built %s (%d bytes)' % (out, out.stat().st_size))
-          PY
-
       - name: Pack test debs
         env:
           VERSION: ${{ inputs.version || '0.6.6+issue1' }}
@@ -114,8 +80,7 @@ jobs:
           set -euo pipefail
           for arch in iphoneos-arm iphoneos-arm64 iphoneos-arm64e; do
             python3 scripts/pack_test_deb.py --arch "$arch" --version "$VERSION" \
-              --patcher "build/ci-deb/encore-patch-$arch" --installer "build/ci-deb/EncoreInstaller-$arch.dylib" \
-              --app build/app/EncoreLite.app --out-dir build/ci-deb
+              --patcher "build/ci-deb/encore-patch-$arch" --app build/app/EncoreLite.app --out-dir build/ci-deb
           done
           ls -lh build/ci-deb/*.deb
 
@@ -140,8 +105,6 @@ jobs:
               assert patch[:4] == b'\xcf\xfa\xed\xfe', patch[:4]
               app = next(body for name, body in files.items() if name.endswith('/Applications/EncoreLite.app/EncoreLite'))
               assert app[:4] == b'\xcf\xfa\xed\xfe'
-              installer = next(body for name, body in files.items() if name.endswith('/Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib'))
-              assert installer[:4] in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe'), installer[:4]
               hashes = dict(line.split(None, 1)[::-1] for line in md5.splitlines())
               for name, body in files.items():
                   assert hashlib.md5(body).hexdigest() == hashes[name[2:]].strip(), name

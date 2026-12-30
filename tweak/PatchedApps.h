@@ -6,9 +6,6 @@
 #include <dlfcn.h>
 
 #define EL_PATCHED_FILE @"/usr/share/encore-lite/patched.plist"
-// App Store item numbers whose user cancelled the store patch: the App Store is told this phone's own iOS for them, also when the app is gone,
-// so it offers the last version that runs here instead of the newer one. encore-patch writes it next to patched.plist.
-#define EL_STORE_OFF_FILE @"/usr/share/encore-lite/store-off.plist"
 
 // The folder of the jailbreak that holds this program or library, whichever kind it is: "" on rootful, /var/jb, or the one of RootHide.
 static inline NSString *ELRootOf(NSString *own) {
@@ -26,13 +23,4 @@ static inline NSArray<NSString *> *ELPatchedApps(void) {
     static NSString *file; static dispatch_once_t once;
     dispatch_once(&once, ^{ Dl_info own; file = [ELRootOf(dladdr(&once, &own) && own.dli_fname ? @(own.dli_fname) : @"") stringByAppendingString:EL_PATCHED_FILE]; });
     return ELPatchedIn(file);
-}
-static inline NSArray<NSString *> *ELStoreOffIn(NSString *file) {
-    NSArray *all = [NSArray arrayWithContentsOfFile:file];
-    return [[all ?: @[] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"[0-9]+"]] sortedArrayUsingSelector:@selector(compare:)];
-}
-static inline NSArray<NSString *> *ELStoreOffItems(void) {
-    static NSString *file; static dispatch_once_t once;
-    dispatch_once(&once, ^{ Dl_info own; file = [ELRootOf(dladdr(&once, &own) && own.dli_fname ? @(own.dli_fname) : @"") stringByAppendingString:EL_STORE_OFF_FILE]; });
-    return ELStoreOffIn(file);
 }
