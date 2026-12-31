@@ -770,3 +770,10 @@ In the patcher:
 - **Test packages now sit on the released 0.6.8 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
   and the control app, so fixes that live in the compatibility libraries (such as `InitialFlowLayout15.h` for CoolMarket on iOS 15.8.8,
   issue 266) did not reach the phone while the base was 0.6.6.
+- **A repeated "restore original then adapt again" loop on iOS 15 (our merge, fixed).** When the 0.6.8 merge was made to compile, `NSString *adapter`
+  in `automaticPass` was declared inside the loop instead of beside `settings`, shadowing the outer variable: `if (!settings)` then only set the
+  loop-local copy on the first app, so every later patched app compared its record against `nil`, was treated as outdated on every pass, and
+  went through `one("update")` → `putBack` + `patchApp` (full decrypt, and the visible reinstall animation, since `fromOriginals` is true on
+  iOS 15). It hit CoolMarket and Salt Player in the exported logs of 2026-12-31. `adapter` is back outside the loop, as upstream has it;
+  short memory (`sharingd` using 1.36 GB in the same logs) and iOS replacing files while they were backed up were only extra causes of
+  failed decrypts, not the reason for the loop.
