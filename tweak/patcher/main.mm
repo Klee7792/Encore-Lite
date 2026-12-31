@@ -1953,6 +1953,12 @@ static void discardKept(const App &a) {
     remove([folder stringByAppendingPathComponent:@"originals"]);
 }
 
+static NSString *adapterNow() {
+    static NSString *const adapter = []() -> NSString * {
+        try { return adapterOf(settingsFrom(kData, kCompat)); } catch (const std::exception &) { return nil; }
+    }();
+    return adapter;
+}
 static bool outdated(const App &a, NSDictionary *record) {
     if (!record || !describes(record, a)) return false;
     if (needsSignedUpdate(a, record)) return true;
@@ -2449,7 +2455,7 @@ static bool automaticPass() {
     refreshEmbedded(apps, manual);
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")] ?: [NSMutableDictionary dictionary];
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
-    std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
+    std::unique_ptr<RewriteSettings> settings;
     for (auto &a : apps) if (!manual && ![skipped containsObject:a.identifier]) @autoreleasepool {
         try { undoHalfSigned(a); } catch (const std::exception &e) { say(@"%@: %s", a.name, e.what()); }
     }
