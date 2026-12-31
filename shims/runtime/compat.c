@@ -1,3 +1,4 @@
+#include "CrashNote.c"
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -509,24 +510,42 @@ static const char *enc_kept_name(const char *name, size_t len) {
 #ifdef ENCORE_IOS15
 // `any Clock<Duration>`: a protocol whose associated types are given (Swift 5.7). A name has a reference to a description of its
 // shape, the types, and "Xj". iOS 15's Swift knows neither. Such a value is laid out like one of `any Clock`, so that is what is said.
-// `shape`: the text of the type in that description. "s5Clock_p..." up to its first "_p"; the same for "_Xl", a protocol for classes, and "Xc", one with a
-// superclass. "yp...", any (~Copyable & ~Escapable), is Any (CNBC). What comes after says what the types are, or what the value cannot do.
+// `shape`: the text of the type in that description. The part that says which protocols: "s5Clock_p" of one, "<first>_<others>p" of several (Spotify,
+// issue 304), the same with "Xl" for "p" when they are for classes, and with "Xc" when there is a superclass. "yp...", any (~Copyable & ~Escapable), is Any
+// (CNBC). What comes after says what the types are, or what the value cannot do.
+static int enc_is_lower(unsigned char c) { return c >= 'a' && c <= 'z'; }
+static int enc_is_upper(unsigned char c) { return c >= 'A' && c <= 'Z'; }
+static size_t enc_skip_identifier(const char *text, size_t i) {         // as Demangler::demangleIdentifier: a length and that many letters, words from before
+    int words = 0, puny = 0;
+    if (text[i] == '0') { i++; if (text[i] == '0') { i++; puny = 1; } else words = 1; }
+    do {
+        while (words && (enc_is_lower((unsigned char)text[i]) || enc_is_upper((unsigned char)text[i]))) if (enc_is_upper((unsigned char)text[i++])) words = 0;
+        if (text[i] == '0') return i + 1;
+        size_t length = 0;
+        while (text[i] >= '0' && text[i] <= '9' && length < 1024) length = length * 10 + (size_t)(text[i++] - '0');
+        if (!length) return i;
+        if (puny && text[i] == '_') i++;
+        while (length-- && text[i]) i++;
+    } while (words);
+    return i;
+}
 static size_t enc_shape_prefix(const char *shape) {
     if (shape[0] == 'y' && shape[1] == 'p') return 2;
+    int list = 0;                               // the "_" behind the first protocol
     for (size_t i = 0; shape[i] && i < 1024;) {
         const unsigned char c = (unsigned char)shape[i];
         if (c >= 0x01 && c <= 0x17) { i += 5; continue; }
         if (c >= 0x18 && c <= 0x1f) { i += 9; continue; }
-        if (c >= '1' && c <= '9') {             // a name, which may have any of these letters in it
-            size_t length = 0;
-            while (shape[i] >= '0' && shape[i] <= '9' && length < 1024) length = length * 10 + (size_t)(shape[i++] - '0');
-            while (length-- && shape[i]) i++;
+        if (c >= '0' && c <= '9') { const size_t next = enc_skip_identifier(shape, i); if (next == i) return 0; i = next; continue; }
+        if (c == 'A') {                         // something that was there before: "A", which one, and the last of them in a capital
+            for (i++; shape[i] && !enc_is_upper((unsigned char)shape[i]) && shape[i] != '_'; i++) {}
+            if (shape[i]) i++;
             continue;
         }
-        if (c == '_' && shape[i + 1] == 'p') return i + 2;
-        if (c == '_' && shape[i + 1] == 'X' && shape[i + 2] == 'l') return i + 3;
-        if (c == 'X' && shape[i + 1] == 'c') return i + 2;
-        i++;
+        if (c == 'S' && shape[i + 1]) { i += shape[i + 1] == 'c' && shape[i + 2] ? 3 : 2; continue; }       // of the standard library, by a letter
+        if (c == 'p' && list) return i + 1;
+        if (c == 'X' && (shape[i + 1] == 'l' || shape[i + 1] == 'c')) return i + 2;
+        list |= c == '_'; i++;
     }
     return 0;
 }
@@ -804,6 +823,7 @@ static void enc_note_failed_name(const char *name, size_t len, int translated) {
     os_log_error(OS_LOG_DEFAULT, "encore: type name failed%{public}s %{public}s+0x%lx len=%zu %{public}s",
                  translated ? " (translated)" : "", image,
                  offset, len, text);
+    encore_crash_note("type name failed: %s+0x%lx len=%zu %s", image, offset, len, text);
 }
 
 // Hook libswiftCore's swift_getTypeByMangledName when ElleKit is available.
@@ -887,11 +907,10 @@ static enc_type_lookup enc_override_type_by_name(size_t request, const char *nam
     return enc_hook_type_by_name(request, name, len, args, substitution, witnesses);
 }
 static int enc_overridden;                      // whether that is done: every name then comes to enc_hook_type_by_name
-static int enc_set_override(const uint32_t *code) {
-    const void *(*lookup)(const char *, size_t, const void *, const void *const *) = (const void *(*)(const char *, size_t, const void *, const void *const *))old_sym("swift_getTypeByMangledNameInContext");
+// `code`: such a function, which was called before, as its first call would overwrite what is set here.
+__attribute__((visibility("hidden"))) int encore_set_override(const uint32_t *code, void *replacement) {
     Dl_info own;
-    if (!code || !lookup || !dladdr(code, &own) || !own.dli_fbase) return 0;
-    lookup("Si", 2, NULL, NULL);            // the first call, if there was none: it would overwrite what is set here
+    if (!code || !dladdr(code, &own) || !own.dli_fbase) return 0;
     for (int i = 0; i < 48; i++) {
         const uint32_t adrp = code[i], ldr = code[i + 1], base = adrp & 31, value = ldr & 31;
         if ((adrp & 0x9f000000) != 0x90000000 || (ldr & 0xffc00000) != 0xf9400000 || (ldr >> 5 & 31) != base) continue;
@@ -907,10 +926,16 @@ static int enc_set_override(const uint32_t *code) {
             ours |= data && (uint8_t *)slot >= data && (uint8_t *)slot + sizeof *slot <= data + size;
         }
         if (!ours || *slot) return 0;
-        __atomic_store_n(slot, (void *)enc_override_type_by_name, __ATOMIC_RELEASE);
-        return enc_overridden = 1;
+        __atomic_store_n(slot, replacement, __ATOMIC_RELEASE);
+        return 1;
     }
     return 0;
+}
+static int enc_set_override(const uint32_t *code) {
+    const void *(*lookup)(const char *, size_t, const void *, const void *const *) = (const void *(*)(const char *, size_t, const void *, const void *const *))old_sym("swift_getTypeByMangledNameInContext");
+    if (!code || !lookup) return 0;
+    lookup("Si", 2, NULL, NULL);
+    return enc_overridden = encore_set_override(code, (void *)enc_override_type_by_name);
 }
 
 // swift_getTypeByMangledName itself. libswiftCore exports it since iOS 15.4: on 15.0 to 15.3 there is no name to ask for, and without it no newer

@@ -342,6 +342,7 @@ static Bytes moveEmbedded(Bytes image, NSString *rel, std::set<std::string> &mov
     const bool program = encore_is_executable(image);
     if (encore_header_size(image, paths) > std::min(encore_header_room(image), program ? kHeaderLimit : UINT64_MAX)) {
         paths = shortEmbeddedPaths(rel, image);
+        if (const uint64_t size = encore_header_size(image, paths); program && size > kHeaderLimit) image = encore_shorten_header(std::move(image), size - kHeaderLimit);
         if (const uint64_t size = encore_header_size(image, paths); program && size > kHeaderLimit)
             say(@"  %@: its header has %llu bytes, which %@ refuses on some phones", rel, size, ELSystemName());
     }

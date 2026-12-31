@@ -18,7 +18,8 @@ static UIView *EncoreHostHitTest(UIView *self, SEL command, CGPoint point, UIEve
         if (view.hidden || view.alpha < 0.01 || !view.userInteractionEnabled) continue;
         if ([view pointInside:[self convertPoint:point toView:view] withEvent:event]) declined = YES;
     }
-    if (!declined) return hit;        // the view was asked just now and returned nil, or `hit` would not be self
+    // Claude's CoordinateBridge only tells where things are. It lies over the X of "Voice chat ended" in a window of its own (issue 299, by oryanfang).
+    if (!declined && !strstr(object_getClassName(self), "CoordinateBridge")) return hit;        // the view was asked just now and returned nil, or `hit` would not be self
     // SwiftUI then looks for the touched view in its own tree, where the wrapper counts as long as it is interactive.
     // It does so while this event is delivered.
     self.userInteractionEnabled = NO;

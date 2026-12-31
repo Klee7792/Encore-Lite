@@ -21,7 +21,7 @@ LOCAL = ROOT / 'local/takeover'
 BASE = LOCAL / 'base'
 BUNDLE = LOCAL / 'assets-local/Assets_Assets.bundle'
 OPUS = Path(os.environ.get('ENCORE_OPUS_PREFIX', '/opt/homebrew/opt/opus')).resolve()
-AUDIO_LINK = ['-Wl,-load_hidden,' + str(OPUS / 'lib/libopus.a'), '-framework', 'CoreMedia']
+AUDIO_LINK = ['-Wl,-load_hidden,' + str(OPUS / 'lib/libopus.a'), '-framework', 'CoreMedia', '-framework', 'AVFoundation']
 OUTPUT = ROOT / 'build/encorecompat.dylib'
 
 # Keep link order identical between the legacy local build and the mobile build.

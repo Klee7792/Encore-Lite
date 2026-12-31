@@ -294,23 +294,23 @@ def allApps(phone):
     quiet(phone, 'iOS 15 after listing all apps')
 
 
-def exportBlocked(phone):
-    """Export fails before mutation both from the command line and from a queued request."""
+def exportFails(phone):
+    """Exporting on iOS 15 without the package's files fails and changes nothing, from the command line and from a queued request."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False,
                         load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib')
     before = snapshot(fixture)
     env = {**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': '15.6', 'ENCORE_TEST_IOS': '15.6'}
     result = subprocess.run([TOOL, 'export', FIXTURE], capture_output=True, text=True, timeout=20, env=env)
-    assert result.returncode == 1 and 'exporting is not supported on iOS 15' in result.stderr, (result.returncode, result.stderr)
+    assert result.returncode == 1 and 'missing' in result.stderr, (result.returncode, result.stderr)
     exports = phone.root / 'private/var/tmp/encore-exports'
-    assert not exports.exists() and snapshot(fixture) == before
+    assert not list(exports.glob('*.ipa')) and snapshot(fixture) == before
     phone.choices.mkdir()
     (phone.choices / FIXTURE).write_text('export')
     whole(phone, 'iOS 15 export request')
     said = plistlib.loads((phone.state / 'result.plist').read_bytes())[FIXTURE]
-    assert said['action'] == 'export' and 'exporting is not supported on iOS 15' in said['error'], said
-    assert not exports.exists() and snapshot(fixture) == before
+    assert said['action'] == 'export' and 'missing' in said['error'], said
+    assert not list(exports.glob('*.ipa')) and snapshot(fixture) == before
 
 
 def _decryptingApp(phone):
@@ -558,7 +558,7 @@ def shared(phone):
 
 def main():
     cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later, decryptedSaved, decryptedNotSavedWhenOff, decryptedInputNotSaved, oldIPAsRemoved)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
-    cases += [(c, '15.6') for c in (isolated, allApps, exportBlocked)]
+    cases += [(c, '15.6') for c in (isolated, allApps, exportFails)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

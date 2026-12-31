@@ -132,6 +132,10 @@ public struct ShadowStyle: Equatable, Sendable {
     @inlinable init(style: Style, shadowStyle: ShadowStyle) { (self.style, self.shadowStyle) = (style, shadowStyle) }
     var drawn: Style { style }
 }
+extension ShapeStyle {
+    // Without it the program called a placeholder and copied a style out of nowhere (PandaMessage, issue 236).
+    nonisolated public func shadow(_ style: EncoreSwiftUI16::ShadowStyle) -> some ShapeStyle { EncoreSwiftUI16::_ShadowShapeStyle(style: self, shadowStyle: style) }
+}
 
 extension Gradient {
     public struct ColorSpace: Hashable, Sendable {

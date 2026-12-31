@@ -5,10 +5,12 @@
 #import <UserNotifications/UserNotifications.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "AttachmentViews15.h"
 #import "HapticPattern15.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #import "InitialFlowLayout15.h"
+#import "VisibleItems15.h"
 
 static void add(const char *className, const char *selector, id block, const char *types, BOOL onClass) {
     Class cls = objc_getClass(className);
@@ -228,6 +230,10 @@ static void installSheets(void) {
 // the older one's layout manager as it is made and ends the app, and stumbles again where that is answered. So the view gets a container of
 // the older engine over the same text. The app's own layout manager stays on that text too, and the view names it.
 static char newerLayout;
+static NSTextLayoutManager *newerManagerForView(UITextView *view) {
+    return objc_getAssociatedObject(view, &newerLayout);
+}
+
 static void olderTextEngine(void) {
     SEL make = @selector(initWithFrame:textContainer:);
     Method method = class_getInstanceMethod(UITextView.class, make);
@@ -271,8 +277,9 @@ static void installViews(void) {
     }, "@@:@@q", YES);
     // UITextView: the newer text engine is asked for and got; there is no find bar.
     add("UITextView", "textViewUsingTextLayoutManager:", ^id(Class self, BOOL newer) { return [[(Class)self alloc] initWithFrame:CGRectZero textContainer:nil]; }, "@@:B", YES);
-    add("UITextView", "textLayoutManager", ^id(UITextView *self) { return objc_getAssociatedObject(self, &newerLayout); }, "@@:", NO);
+    add("UITextView", "textLayoutManager", ^id(UITextView *self) { return newerManagerForView(self); }, "@@:", NO);
     olderTextEngine();
+    installAttachmentViews15(newerManagerForView);
     add("UIImage", "animationRepeatCount", ^NSInteger(id self) { return 0; }, "q@:", NO);
 }
 
@@ -408,6 +415,7 @@ static void installTransaction(void) {
 __attribute__((constructor)) static void installOlderMethods(void) {
     dispatch_block_t install = ^{
         installInitialFlowLayout(NSProcessInfo.processInfo.operatingSystemVersion);
+        installVisibleItems();
         if (objc_getClass("UIView")) { installOrientation(); installBars(); installSheets(); installViews(); installDelegates(); }
         installOthers();
         installTransaction();

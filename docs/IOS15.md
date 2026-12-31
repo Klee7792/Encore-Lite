@@ -12,9 +12,11 @@ The hooks, the patcher and the control app are the same files for all of them. A
 
 It needs ElleKit 1.2 or later, AppSync Unified, `ldid` and `launchctl`. SpringBoard has to be restarted once after AppSync Unified is installed, or it refuses adapted apps because of their signature.
 
-Not there on iOS 15: exporting a patched IPA that runs without the package (`ELCapExport`, and with it the `Patched` folder), and the
-higher memory limit for widgets. The decrypted App Store files are still kept in `Documents/Encore-Lite/Decrypted` while an app is patched
-(on by default; "Keep decrypted original IPA" in Settings turns it off): that does not need `ELCapExport`.
+Not there on iOS 15: the higher memory limit for widgets. Exporting an IPA works since 0.6.9: bitchat and Claude were exported on the iPhone 6s, installed from the files and opened
+without hooks.
+
+"Keep decrypted original IPA" in Settings saves the untouched decrypted App Store files to `Documents/Encore-Lite/Decrypted` on iOS 15 too (on by default; the switch turns it off):
+that happens in `patchApp` while decrypting and does not go through `ELCapExport`.
 
 ## Tested
 
@@ -39,7 +41,7 @@ That an app opens does not say that all of it works. What is simpler than on iOS
 
 ## What differs from iOS 16
 
-- **Capability gates.** [Capabilities.h](../tweak/Capabilities.h) and [ios15/system.h](../tweak/ios15/system.h) enable everything but export and widget memory. All of iOS 15 uses one library, in the folder `15`.
+- **Capability gates.** [Capabilities.h](../tweak/Capabilities.h) and [ios15/system.h](../tweak/ios15/system.h) enable everything but widget memory. All of iOS 15 uses one library, in the folder `15`.
 - **Swift overlays and Foundation seam.** Many symbols that iOS 16 moved into `Foundation.framework`, `CoreData`, `CoreGraphics` and `CloudKit` still live in `/usr/lib/swift/libswift*.dylib` on iOS 15.6. [ios15_foundation.py](../scripts/ios15_foundation.py) routes those at link time, and the rewriter's `--prefer-host` mode routes moved symbols to the host's own overlays before `EncoreApps16` (avoiding recursion in `Array._bridgeToObjectiveC`, which [compat.c](../shims/runtime/compat.c) also resolves from `libswiftFoundation.dylib`).
 - **iOS 16 runtime and Foundation backports.** [shims/older15](../shims/older15) supplies what iOS 16 added to the standard library and Foundation: `Swift.Duration`, `Clock` / `ContinuousClock`, `_StringProcessing` (`Regex`, from Apple's sources: [ios15_swift.py](../scripts/ios15_swift.py)), `Locale` component types (using `libicucore` for expansion and minimization), `LocalizedStringResource`, `URL` file-path and `DirectoryHint` APIs, `AttributedString` run boundaries and key defaults, `Duration` format styles, `WidgetFamily` accessory fallbacks, and the ARM64 `objc_retain_x*` / `objc_release_x*` / `objc_claimAutoreleasedReturnValue` register thunks ([ObjCRetainThunks.s](../shims/older15/runtime/ObjCRetainThunks.s)).
 - **iOS 16+ SwiftUI shims.** [Ios16.swift](../shims/older15/missing/Ios16.swift), [Ios16Conditional.swift](../shims/older15/missing/Ios16Conditional.swift), [Ios15ToolbarBridge.swift](../shims/older15/missing/Ios15ToolbarBridge.swift), [Ios15OverlayPreference.swift](../shims/older15/missing/Ios15OverlayPreference.swift), [Ios15GeometryAction.swift](../shims/older15/missing/Ios15GeometryAction.swift) and [Ios15Presentation.swift](../shims/older15/missing/Ios15Presentation.swift) cover `NavigationStack` / `NavigationPath`, `NavigationSplitView`, `LabeledContent`, `ToolbarPlacement`, `_ConditionalContent: ToolbarContent` forwarding, `UIHostingController.sizingOptions`, `_OverlayPreferenceModifier`, `_GeometryActionModifier`, and presentation/toolbar view modifiers. [forced.txt](../shims/mobile/forced.txt) routes iOS 15.6's private four-parameter `NavigationStack` and `fullScreenCover(item:)` to the compat library.

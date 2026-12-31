@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 TIME = 1797984000
-RELEASED = '0.6.8'
+RELEASED = '0.6.9'
 ARCHS = ('iphoneos-arm', 'iphoneos-arm64', 'iphoneos-arm64e')
 BASE = 'https://repo.px86.dev/debs/dev.px86.encore-lite_%s_%s.deb'
 

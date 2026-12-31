@@ -17,6 +17,14 @@ public struct EncoreUUID: Comparable {
     }
 }
 
+// Which stream it is of: the object they share is all there is in it.
+public struct EncoreStreamContinuation<Element>: Hashable {
+    let value: AsyncStream<Element>.Continuation
+    private var stream: UInt { unsafeBitCast(value, to: UInt.self) }
+    public static func == (a: Self, b: Self) -> Bool { a.stream == b.stream }
+    public func hash(into hasher: inout Hasher) { hasher.combine(stream) }
+}
+
 public struct EncoreAnimation: Hashable {
     let value: Animation
     public static func == (a: Self, b: Self) -> Bool { a.value == b.value }

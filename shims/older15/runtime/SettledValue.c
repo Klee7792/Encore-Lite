@@ -12,7 +12,14 @@ typedef struct { const uintptr_t *const *type; uint8_t *body; } AttributeInfo;
 typedef struct { const void *value; _Bool changed; } Value;
 static AttributeInfo (*infoOf)(uint32_t);
 static uint8_t (*stateOf)(uint32_t);
+static uint32_t (*sourceOf)(uint32_t);
 enum { kDirty = 1 };
+
+// An attribute can stand for another one, as in a page that is pushed (Salt Player's Recently Played).
+static uint32_t direct(uint32_t attribute) {
+    for (int i = 0; i < 16 && attribute & 1 && sourceOf; i++) attribute = sourceOf(attribute);
+    return attribute;
+}
 
 static const char *nameAt(const int32_t *field) { return *field ? (const char *)field + *field : ""; }
 
@@ -43,26 +50,33 @@ static int fieldsOf(uint32_t attribute, Field *out, int room, const char **rule)
     return found;
 }
 
-// The nearest phase that is ready: a MergedPhase has the one around it first.
-static uint32_t readyPhase(uint32_t phase) {
-    for (int depth = 0; depth < 16; depth++) {
-        if (!(phase & 3) && !(stateOf(phase) & kDirty)) return phase;
-        Field fields[4]; const char *rule = "";
-        if (fieldsOf(phase, fields, 4, &rule) < 1 || strcmp(rule, "MergedPhase")) return 0;
-        phase = *fields[0].place;
+// The nearest phase that is ready. A phase is made of others: a MergedPhase of two, a DynamicViewPhase of the one around its container and
+// of the container itself, which is what cannot be asked here.
+static uint32_t readyPhase(uint32_t phase, int depth) {
+    const uint32_t node = direct(phase);
+    if (depth > 16 || node & 3) return 0;
+    if (!(stateOf(node) & kDirty)) return phase;
+    Field fields[4]; const char *rule = "";
+    const int count = fieldsOf(node, fields, 4, &rule);
+    if (strcmp(rule, "MergedPhase") && strcmp(rule, "DynamicViewPhase")) return 0;
+    for (int i = 0; i < count; i++) {
+        if (!strstr(fields[i].name, "phase") && !strstr(fields[i].name, "hs")) continue;           // _phase, _lhs, _rhs
+        const uint32_t ready = readyPhase(*fields[i].place, depth + 1);
+        if (ready) return ready;
     }
     return 0;
 }
 
 typedef struct { uint32_t *place, before; } Change;
 static int settle(uint32_t attribute, Change *changes, int count, int room, int depth) {
+    attribute = direct(attribute);
     if (depth > 12 || (attribute & 3) || !(stateOf(attribute) & kDirty)) return count;
     Field fields[8]; const char *rule = "";
     const int n = fieldsOf(attribute, fields, 8, &rule);
     for (int i = 0; i < n; i++) {
         const uint32_t read = *fields[i].place;
         if (!strcmp(rule, "DynamicBody") && strstr(fields[i].name, "phase")) {
-            const uint32_t ready = stateOf && !(read & 3) && (stateOf(read) & kDirty) ? readyPhase(read) : 0;
+            const uint32_t node = direct(read), ready = !(node & 3) && (stateOf(node) & kDirty) ? readyPhase(read, 0) : 0;
             if (ready && count < room) { changes[count++] = (Change){fields[i].place, read}; *fields[i].place = ready; }
         } else count = settle(read, changes, count, room, depth + 1);
     }
@@ -74,6 +88,7 @@ __attribute__((visibility("hidden"))) const void *encore_settled_value(uint32_t 
     if (!get) {
         infoOf = (AttributeInfo (*)(uint32_t))dlsym(RTLD_DEFAULT, "AGGraphGetAttributeInfo");
         stateOf = (uint8_t (*)(uint32_t))dlsym(RTLD_DEFAULT, "AGGraphGetValueState");
+        sourceOf = (uint32_t (*)(uint32_t))dlsym(RTLD_DEFAULT, "AGGraphGetIndirectAttribute");
         get = (Value (*)(uint32_t, uint32_t, const void *))dlsym(RTLD_DEFAULT, "AGGraphGetValue");
     }
     Change changes[8]; int count = 0;

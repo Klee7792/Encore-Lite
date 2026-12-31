@@ -41,7 +41,7 @@ ones, so such apps cannot run on this phone.
 
 - A change to an `@Observable` property invalidates the SwiftUI graph (`shims/mobile/Graph.c`), but nothing
   scheduled the update, so an app that finished loading stayed on its splash screen. `HostingNudge.m` now
-  asks every hosting view for a layout pass after an invalidation, and `ObservationRegistrar.swift` re-refreshes a
+  asks the hosting view of that graph for a layout pass after an invalidation (every hosting view until 0.6.8), and `ObservationRegistrar.swift` re-refreshes a
   view with successive delays of 100, 300 and 900 ms until it reads the changed property again. A read of a title
   during sheet presentation cannot acknowledge a pending change to the rows, even on the same model. With
   `/private/var/tmp/encore-log-observation` present, every observed read/write/refresh is appended to
@@ -103,6 +103,8 @@ ones, so such apps cannot run on this phone.
 - `-registerForTraitChanges:withHandler:`, `-registerForTraitChanges:withTarget:action:` and
   `-unregisterForTraitChanges:` exist on views, view controllers, presentation controllers and window scenes
   (`TraitObserver.m`), next to the Swift spellings.
+  They are called only when one of the traits asked for changed: every sheet gets another `userInterfaceLevel` as it appears, and
+  Microsoft Edge, which had asked for the size classes, closed its menu then (issue 105; `tests/mobile/TraitRegistration.m`).
 - The stand-in rule for weak imports is looser for Swift names: a Swift function's slot that is loaded directly
   (passed along or called through a pointer) is as safe to answer with zero as a stub-only one, because Swift code
   never tests an import for existence. C functions keep the stub-only rule. (Brave crashed calling `UIShape.inset(by:)`.)
@@ -759,6 +761,57 @@ In the patcher:
   that has it. No other chip was reported. The A12 is the only one that lacks an instruction and has the processor's own check of code pages, which is taken for the reason; there was no
   A12 to try it on. On arm64e chips the code goes into free space behind the load commands, or the instruction stays, as before 0.6.0.
 
+## What 0.6.9 adds, from the reports after 0.6.8
+
+- **Lag in ChatGPT, Claude and Antigravity** (issues 86, 200 and 269) had two causes here, on iOS 15 and 16.
+  *Too much layout:* each change of an observed value had all hosting views in all windows laid out, five times within 640 ms, and the root of the window made anew. An app has a hosting view
+  for each cell of a list. Now only the view whose graph read the value is asked (`HostingNudge.m`: a graph's context is the `ViewGraph` that a hosting view keeps in `viewGraph`), three times.
+  A body that has run again has seen every change; a layout may have read only some (`encoreReaderIsBody`). The window is made anew only if a view on the screen has not answered after all
+  tries. *Searching:* `encore_fast_conformance` left existentials, conditional conformances and classes to the runtime, which walks over 200,000 records for each new pair. SwiftUI asks
+  for each field of each new view whether it is a `DynamicProperty`; ChatGPT has fields of type `any P` everywhere and hundreds of types like `Tagged<UserID, String>`. The index answers those
+  now. `ENCORE_CHECK_CONFORMANCES=1 build_mobile.py FILE` makes a library that compares every answer with the runtime's: none differed in 13 apps.
+  On the iPhone X, an answer of 50 lines in ChatGPT took 8.4 to 9.4 s of the main thread before and 4.4 to 5.0 s now, and the longest stall while scrolling and opening its menus went from 524 to 110 ms.
+- **`CodingKeyRepresentable`** came with iOS 15.4. A dictionary whose keys are a type of the app's own is an object in JSON with it, and a list of keys and values without. ChatGPT could not
+  read the account from its server's answer on iOS 15.0 to 15.3 ("Couldn't complete account setup", issues 220, 277 and 289). `CodingKeys15.swift` has the protocol, and takes the place of the two
+  functions of `Dictionary`. `scripts/test_coding_keys.sh` shows both on a newer iOS 15, with a protocol the system does not know.
+- **Calls to address 0.** `encore-patch.log` says "nothing provides" for a function the app needs and nobody has. All logs of the open issues were read for such names. An `async` one shows in a
+  crash report as frame 0 at 0x0 below `completeTaskWithClosure`; one that is jumped to at the end of a function has the app missing from the stack. Added: DockKit, which camera apps ask at launch
+  (Blackmagic Camera, issue 37; `inert_module.py` writes it, and asking for a dock throws, as on an iPhone without support for one), `CLServiceSession.diagnostics` (Wheelz, issue 267),
+  `synonyms` of intents (Forza Live, issue 281), `ShapeStyle.shadow` on iOS 15 (PandaMessage, issue 236), and some of iOS 15.4. Members of iOS 16 that Apple declares in the type itself and we in
+  an extension have another name: `aliases15.txt` has five more (the scroll indicators' setters).
+- **Names of types.** Every view of UIKit's was asked for its full name, to find one of ChatGPT's. iOS 16 ends in a bad pointer at some types of newer compilers (Shop, issue 286). `encoreIsStruct`
+  reads the name from the type's description. And the remangler follows a null pointer at a reference to a type of the same binary, which now gets its name first (`withoutReferences` in
+  `lookup.cpp`; Twitch, issue 6).
+- **iOS 16 copies image properties with their values**, and the metadata of an HDR gain map cannot be copied (`ImageProperties.m`; MediaStormCamera, issue 283, found by TEAMO233). **Opus without a
+  packet length** is "bad data" before iOS 17 (`OpusFormat.m`; Gemini Live and ChatGPT's voice, issue 288, found by GP1250409). `scripts/test_system_gaps.sh` shows both on a phone.
+- **On iOS 15:** content of a toolbar behind an indirect attribute, as in a pushed page (`SettledValue.c`; Salt Player, issue 250, probably Minis, issue 279). `ImageRenderer` draws the layers itself: asking for the
+  screen as it will be had everything laid out inside of a view's update (ChatGPT after signing in, issue 260). A layout that is asked for again from its `visibleItemsInvalidationHandler`
+  waits for the next turn, as on iOS 16 (`VisibleItems15.h`; Gemini's answers, issue 220). A style of `LabeledContent` that
+  has one in its own body gets the next style further out for it; it got itself, until the stack was used up (ChatGPT's account page, issue 290; `tests/mobile/LabeledStyles.swift`). Views of text
+  attachments are placed in texts of the older engine (`AttachmentViews15.h`, pull request 295 by ifyz; the pictures in LINUX DO's posts, issue 218).
+- **iOS 15: a conformance that depends on a pack** (`extension Row: Hashable where repeat each Part: Hashable`) comes from the compiler of Xcode 27.2 without the room where the runtime keeps
+  its notes (`GenericWitnessTable::PrivateData` is 0). iOS 16 keeps them elsewhere, iOS 15 follows the empty reference: Claude ended as soon as its text field for a message was drawn (issue 301).
+  `straightenConformance` in `packs.cpp` gives it a room. `scripts/test_pack_conformances.sh` makes such conformances and runs them on a phone.
+- **iOS 15: `any A<T> & B`.** The text of such a type ends "`_`...`p`" and not "`_p`", which `enc_shape_prefix` in `compat.c` did not know, so the type was NULL (Spotify with an
+  account, issues 304 and 313, with and without hooks; seen in its program, not on a phone). It follows the rules of Swift's demangler now; `scripts/test_shape_names.sh` compares it with that, also for programs of apps.
+- **Ports of threads.** `writeImage` pauses the other threads. One that had ended in that moment was replaced by our own in the list, whose port was then given back twice. iOS may end an app for
+  that without a crash report (issue 297).
+- **AlarmKit** (iOS 26) in a widget: a `WidgetBundle` makes the types of all its widgets at once, and one for an alarm had a NULL conformance (Claude Duet, issue 298). `AlarmKit.swift` has the types; asking
+  for alarms is answered with "denied". Also new: `AnimatableValues`, `IntentModes.Current`, `NWPath.linkQuality` (the widget of CLEAR) and `AsyncStream.Continuation: Hashable`.
+  `killall chronod` has iOS load the widgets of all apps, which is a quick test of them.
+- **iOS 17** reads names with the library's own reader (`lookup.cpp`) when its Swift cannot: generic types with `~Copyable` (Claude's microphone, issue 299, by oryanfang).
+- **Notes in crash reports.** A report has no log, and iOS leaves out what a library puts into `__crash_info`. It does name the queues of all threads: `encore_crash_note` (`CrashNote.c`) has a thread
+  wait on a queue named after what went wrong. Look for `"queue":"encore: ...` in a report. It is used for shaders that do not compile and for type names that cannot be read.
+- **Headers.** iOS refuses a program on some phones when its load commands need more than 16 KB. Three that nothing on a phone reads are left out then (`encore_shorten_header`): Claude 1.261225 has 16,384 bytes now
+  on iOS 15 instead of 16,416.
+- **Protocol checks without hooks.** On RootHide and in exported apps `swift_conformsToProtocol` stayed the runtime's own, so conformances that depend on packs ended an app (the widget of
+  RevenueCat) and the index of conformances was not used. Like the function that reads type names it has a place for a replacement (`encore_set_override`), on 15.0, 15.8 and 16.7 alike.
+- **Open: the widget of Claude 1.261225 on iOS 15 and 16.0**, with and without hooks, also with 0.6.8. `TupleWidget` with 12 widgets is copied from memory that does not hold it: the third widget's name (offset 16 of 72)
+  is an address in SwiftUI's code. The size is right, the app's own code for the layout agrees with the runtime, and the app's `body` writes the name. It works on 16.7. To cause it: `uicache -p` the app, then
+  `killall chronod`.
+- **Colors of an app's own style.** `Color(_: some ShapeStyle)` (iOS 17) made `.primary` of everything but a `Color`, from a time when the library had no `Color.Resolved`. Apps define their palette as styles
+  that look at light and dark: Pickle was black on black (issues 171 and 214). `MobileColor.swift` asks the style now, and gives equal styles the same color.
+
 ## What our fork adds
 
 - **Offload App in the control app: the sandbox did not let it reach InstallCoordination.** `demoteAppToPlaceholderWithBundleID:...`
@@ -767,9 +820,10 @@ In the patcher:
   installcoordinationd. The request `offload` now goes to `encore-patch` like the other actions (`serve`, `offloadApp`); the daemon runs
   without a sandbox and carries `com.apple.private.InstallCoordination.allowed`, and on success drops the app's patch record and failure
   entry (as `forget` did). The control app waits for the answer in `result.plist` and shows `uninstall.failed` with the reason if it failed.
-- **Test packages now sit on the released 0.6.8 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
-  and the control app, so fixes that live in the compatibility libraries (such as `InitialFlowLayout15.h` for CoolMarket on iOS 15.8.8,
-  issue 266) did not reach the phone while the base was 0.6.6.
+- **Test packages now sit on the released 0.6.9 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
+  and the control app, so fixes that live in the compatibility libraries (such as the iOS 15 conformance, layout and RootHide fixes of
+  0.6.9, and `InitialFlowLayout15.h` for CoolMarket, issue 266) reach the phone. Since upstream 0.6.9 enabled `ELCapExport` on iOS 15,
+  "Export Patched IPA" is available there too and goes into `Documents/Encore-Lite/Patched` like on the other versions.
 - **A repeated "restore original then adapt again" loop on iOS 15 (our merge, fixed).** When the 0.6.8 merge was made to compile, `NSString *adapter`
   in `automaticPass` was declared inside the loop instead of beside `settings`, shadowing the outer variable: `if (!settings)` then only set the
   loop-local copy on the first app, so every later patched app compared its record against `nil`, was treated as outdated on every pass, and

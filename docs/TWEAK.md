@@ -356,14 +356,14 @@ the list. It is there also while the switch is off, for the files that were save
 
 ### Exporting a patched IPA (`Patched`)
 
-"Export Patched IPA" in the control app, or `encore-patch export <bundle id>` (iOS 16 and 17), makes an IPA that runs without the package, and
-the control app opens the share sheet with it. It works from an app that is patched already or not yet; the installed app stays as it is.
-The file is in `/var/mobile/Documents/Encore-Lite/Patched/<Name>_<Version>-Patched.ipa` and stays for a day, also after sharing, so it can be shared again from the app's
+"Export Patched IPA" in the control app, or `encore-patch export <bundle id>`, makes an IPA that runs without the package, and the control app opens the
+share sheet with it. It works from an app that is patched already or not yet; the installed app stays as it is. The file is in
+`/var/mobile/Documents/Encore-Lite/Patched/<Name>_<Version>-Patched.ipa` and stays for a day, also after sharing, so it can be shared again from the app's
 menu ("Share Exported IPA"). Files from versions before 0.7 in `/private/var/tmp/encore-exports` are removed the same way. On iOS 15 this export is
-not available (`ELCapExport`), and the control app does not show it.
+available since upstream 0.6.9 (`ELCapExport`), so the menu item is shown there too.
 
 - What is still encrypted is decrypted. `EncoreApps16`, the libraries it needs and `EncoreUIKit16` are in `Frameworks/e`, a real folder.
-- `MinimumOSVersion` becomes the iOS 16 version it was exported on, because an older one may lack more. What it was is in `EncoreMinimumOSVersion`.
+- `MinimumOSVersion` becomes the iOS version it was exported on, because an older one may lack more. What it was is in `EncoreMinimumOSVersion`.
 - Extensions of kinds iOS 16 does not know, the Apple Watch app and the App Store's signatures are left out.
 - It is signed ad hoc with the app's own entitlements, without those for jailbreaks. TrollStore or a signing tool signs it again.
 

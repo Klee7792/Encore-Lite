@@ -4,6 +4,8 @@ import Dispatch
 @_silgen_name("encoreWindowChange") private func windowChange()
 @_silgen_name("encoreViewReader") private func viewReader() -> UInt64
 @_silgen_name("encoreRefreshReader") private func refreshReader(_ reader: UInt64)
+@_silgen_name("encoreReaderIsBody") private func isBody(_ reader: UInt64) -> Bool
+@_silgen_name("encoreReaderIsShown") private func isShown(_ reader: UInt64) -> Bool
 
 // Diagnostic: with /private/var/tmp/encore-log-observation present, every observed
 // read and write is appended to /private/var/tmp/encore-observation.txt.
@@ -63,7 +65,7 @@ private func scheduleReaders(_ change: ReaderChange, _ readers: Set<UInt64>) {
       guard !batch.isEmpty else { return }
       let ticket = RefreshTicket()
       awaitingViews.withCriticalRegion { waiting in
-        for dependency in batch { waiting[dependency] = ticket }
+        for dependency in batch { waiting[dependency.view, default: [:]][dependency.change] = ticket }
       }
       refreshBatch(batch, ticket: ticket, delays: [100, 300, 900])
     }
@@ -73,21 +75,28 @@ private func scheduleReaders(_ change: ReaderChange, _ readers: Set<UInt64>) {
 // An invalidation can be swallowed when it arrives in the same update cycle that
 // just evaluated the view (the body re-reads its model, then an `onAppear`-style
 // action changes it again). A view that has not read its model again after its
-// refresh is refreshed once more, a few times with growing delays.
+// refresh is refreshed once more, a few times with growing delays. If that does
+// not help either and the view is on the screen, the content of the window is made anew.
 // Register before invalidation so a synchronous read can acknowledge it.
 // An older timeout must never consume a newer invalidation of the same view.
 private final class RefreshTicket: Sendable {}
-private let awaitingViews = _ManagedCriticalState([ReaderDependency: RefreshTicket]())
+private let awaitingViews = _ManagedCriticalState([UInt64: [ReaderChange: RefreshTicket]]())
 private func refreshBatch(_ batch: Set<ReaderDependency>, ticket: RefreshTicket, delays: [Int]) {
   // One layout can serve multiple pending properties. A partial layout
   // acknowledges only the properties it actually read.
   for view in Set(batch.map(\.view)) { refreshReader(view) }
-  guard let delay = delays.first else { return }
+  guard let delay = delays.first else {
+    if Set(batch.map(\.view)).contains(where: isShown) { windowChange() }
+    return
+  }
   DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
     let stale = awaitingViews.withCriticalRegion { waiting -> Set<ReaderDependency> in
-      let stale = batch.filter { waiting[$0] === ticket }
+      let stale = batch.filter { waiting[$0.view]?[$0.change] === ticket }
       if delays.count == 1 {
-        for dependency in stale { waiting.removeValue(forKey: dependency) }
+        for dependency in stale {
+          waiting[dependency.view]?.removeValue(forKey: dependency.change)
+          if waiting[dependency.view]?.isEmpty == true { waiting.removeValue(forKey: dependency.view) }
+        }
       }
       return stale
     }
@@ -428,10 +437,12 @@ public struct ObservationRegistrar: Sendable {
     let reader = viewReader()
     if reader != 0 {
       _ = extent.readers.withCriticalRegion { $0[keyPath, default: []].insert(reader) }
-      awaitingViews.withCriticalRegion { waiting in
-        guard !waiting.isEmpty else { return }
-        let change = ReaderChange(source: extent.source, key: keyPath)
-        waiting.removeValue(forKey: ReaderDependency(view: reader, change: change))
+      if awaitingViews.withCriticalRegion({ $0[reader] != nil }) {
+        let whole = isBody(reader)
+        awaitingViews.withCriticalRegion { waiting in
+          if !whole { waiting[reader]?.removeValue(forKey: ReaderChange(source: extent.source, key: keyPath)) }
+          if whole || waiting[reader]?.isEmpty == true { waiting.removeValue(forKey: reader) }
+        }
       }
     }
     observationLog("read \(Subject.self).\(Member.self) \(keyPath) reader=\(reader) main=\(pthread_main_np())")
@@ -482,7 +493,6 @@ public struct ObservationRegistrar: Sendable {
     observationLog("write \(Subject.self).\(Member.self) \(keyPath) views=\(views?.count ?? 0) main=\(pthread_main_np())")
     if let views {
       scheduleReaders(ReaderChange(source: extent.source, key: keyPath), views)
-      if viewReader() == 0 { windowChange() }
     }
     #else
     context.didSet(subject, keyPath: keyPath)

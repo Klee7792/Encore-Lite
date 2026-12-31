@@ -27,6 +27,8 @@ BORROWED = [
     ('EncoreFloatFormat', 'RegexComponent', '10Foundation24FloatingPointFormatStyleVyx', 'G17_StringProcessing14RegexComponentAA'),
     ('EncoreUUID', 'Comparable', '10Foundation4UUIDV', 'SLAA'),
     ('EncoreAnimation', 'Hashable', '7SwiftUI9AnimationV', 'SHAA'),
+    ('EncoreStreamContinuation', 'Equatable', 'ScS12ContinuationVyx_', 'GSQs'),
+    ('EncoreStreamContinuation', 'Hashable', 'ScS12ContinuationVyx_', 'GSHs'),
     ('EncoreKeyEquivalent', 'Equatable', '7SwiftUI13KeyEquivalentV', 'SQAA'),
     ('EncoreKeyEquivalent', 'Hashable', '7SwiftUI13KeyEquivalentV', 'SHAA'),
     ('EncoreKeyboardMode', 'Equatable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SQAA'),
@@ -125,7 +127,7 @@ def compile_objects(work, modern=False, ios15=False):
             active = [e for e in BORROWED if e[0] not in (('EncoreRenderer', 'EncoreKeyboardMode') if ios15 else ('EncorePicture', 'EncoreDate', 'EncoreAttributes', 'EncoreFloatFormat', 'EncoreTime', 'EncoreTimeRange'))]
             for stand_in, protocol, kind, conforms in active:
                 ours, real = records[stand_in, protocol], '_$s' + kind + conforms + 'Mc'
-                pointer = pointers.setdefault('_$s' + re.sub(r'([CV])yx$', r'\1', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
+                pointer = pointers.setdefault('_$s' + re.sub(r'([CV])yx_?$', r'\1', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
                 before, record = text.split('\n%s:\n' % ours)
                 protocol_line, type_line, table, flags, rest = record.split('\n', 4)
                 assert 'Mn-' in type_line and flags.startswith('\t.long\t'), (type_line, flags)
@@ -196,7 +198,7 @@ def compile_objects(work, modern=False, ios15=False):
                                                          'NodeDumper', 'NodePrinter', 'DemanglingErrorHandling', 'CrashReporter'))]
         parts = ['lookup_%s.part' % source.stem for source in decoder]
         with ThreadPoolExecutor(4) as pool:
-            jobs = [pool.submit(run, [*cxx, SRC / 'runtime/VariadicGenerics.cpp', '-o', 'VariadicGenerics.o']),
+            jobs = [pool.submit(run, [*cxx, *(['-DENCORE_IOS15'] if ios15 else []), SRC / 'runtime/VariadicGenerics.cpp', '-o', 'VariadicGenerics.o']),
                     pool.submit(run, [*cxx, SRC / 'runtime/ClassNames.cpp', '-o', 'ClassNames.o']),
                     pool.submit(run, [*cxx, SRC / 'runtime/ToChars.cpp', '-o', 'ToChars.o']),
                     *(pool.submit(run, [*cxx, *private, source, '-o', part]) for source, part in zip(decoder, parts))]
@@ -238,6 +240,7 @@ def compile_objects(work, modern=False, ios15=False):
     sw('AccessibilityAttributeSeam', ['uikit/AccessibilityAttributes.swift'], 'AccessibilityAttributes.o', 'Accessibility', desk)
     module('NetworkStub', ROOT / 'shims/modern/stubs/Network/Stub.swift', 'Network')
     sw('NetworkSeam', ['uikit/NetworkPathSequence.swift'], 'NetworkPathSequence.o', 'Network')
+    sw('EncoreNetworkQuality', ['uikit/NetworkQuality.swift'], 'NetworkQuality.o', 'Network')
     for source, mod, abi in (('PassKit', 'PassKitSeam', 'PassKit'), ('Photos', 'PhotosSeam', 'Photos')):
         sw(mod, ['uikit/%sAdditions.swift' % source], source + 'Additions.o', abi, desk,
            ('-import-objc-header', str(SRC / ('uikit/%sSeam.h' % source))))
@@ -269,6 +272,7 @@ def compile_objects(work, modern=False, ios15=False):
             c('../older15/runtime/Unique.c', cdesk, False)
             c('../older15/runtime/SettledValue.c', cdesk, False)
             c('../older15/runtime/StrictTables.c', cdesk, False)
+            c('../older15/runtime/CodingKeys15.c', cdesk, False)
             c('../older15/frameworks/PathShapes15.c', cdesk, False)
             for source in ('EditMenu15.m', 'Classes15.m', 'Methods15.m'):
                 c('../older15/uikit/' + source)
@@ -347,6 +351,7 @@ def compile_objects(work, modern=False, ios15=False):
         if not ios15:
             sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
+        sw('EncoreAnimatableValues', ['swiftui/AnimatableValues.swift'], 'AnimatableValues.o', 'SwiftUI', extra=checks_off)
         sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI', extra=checks_off)
         overlay_off = ['-Xfrontend', '-disable-cross-import-overlays']
         storeui_sources = ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))]
@@ -394,6 +399,13 @@ def compile_objects(work, modern=False, ios15=False):
                        ROOT / 'shims/older15/runtime/Clock16.swift', '-o', 'Duration.o'])
             objects.append(work / 'Duration.o')
             pending.append(compilers.submit(duration))
+            def coding_keys():
+                run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off + noauto
+                    + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector', '-module-name', 'EncoreCodingKeys15',
+                       '-Xfrontend', '-module-abi-name', '-Xfrontend', 'Swift',
+                       '-emit-object', ROOT / 'shims/older15/runtime/CodingKeys15.swift', '-o', 'CodingKeys15-swift.o'])
+            objects.append(work / 'CodingKeys15-swift.o')
+            pending.append(compilers.submit(coding_keys))
             # Regular expressions, and the recognition of characters and words: Apple's own sources.
             import ios15_swift
             objects += ios15_swift.objects()
@@ -449,7 +461,7 @@ def compile_objects(work, modern=False, ios15=False):
         for name, source, abi in (('EncoreActivityStub', 'ActivityKit', 'ActivityKit'), ('EncoreWidgetStub', 'WidgetKit', 'WidgetKit')):
             run(swift + cat + checks_off + ['-I', work, '-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi,
                                             '-emit-module', '-emit-module-path', name + '.swiftmodule', older / 'stub' / (source + '.swift')])
-        for source, abi in ((('Activities', 'ActivityKit'), ('DynamicIsland', 'WidgetKit')) if not ios15 else ()) + (('LimitedAvailability', 'SwiftUI'), ('Smaller', None)):     # iOS 15: WidgetKitMore.swift
+        for source, abi in ((('Activities', 'ActivityKit'), ('DynamicIsland', 'WidgetKit')) if not ios15 else ()) + (('LimitedAvailability', 'SwiftUI'), ('Smaller', None), ('AlarmKit', 'AlarmKit')):     # iOS 15: WidgetKitMore.swift
             sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi, extra=checks_off + noauto)
         c('../older16/Later.c', cdesk, False)
         if ios15:

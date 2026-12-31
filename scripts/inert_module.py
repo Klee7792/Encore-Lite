@@ -448,10 +448,11 @@ def generate(module, rounds=80, verbose=True, also=()):
 ALSO = {'AppIntents': ('AppIntentsTypeSupport',)}
 PARTS = ('WidgetKit', 'StoreKit', 'VisionKit')          # iOS 15 has these, in an older form: only what is new
 YIELD = (*PARTS, 'DeveloperToolsSupport')      # and these step back for what is written by hand (ImageResource, ColorResource)
-MODULES = ('_PassKit_SwiftUI', 'FoundationModels', 'ActivityKit', 'AppIntents', 'Charts', 'ExtensionFoundation', '_AppIntents_SwiftUI', '_AppIntents_UIKit', 'WidgetKit', 'StoreKit', 'VisionKit', 'DeveloperToolsSupport')
+MODULES = ('_PassKit_SwiftUI', 'FoundationModels', 'ActivityKit', 'AppIntents', 'Charts', 'ExtensionFoundation', '_AppIntents_SwiftUI', '_AppIntents_UIKit', 'WidgetKit', 'StoreKit', 'VisionKit', 'DeveloperToolsSupport', 'DockKit', 'Cinematic')
 
 
-NEWER = ('FoundationModels',)              # iOS 16 lacks these too
+# iOS 16 lacks these too. DockKit: camera apps ask for a dock as soon as they open, and the call went to address 0 (Blackmagic Camera, issue 37).
+NEWER = ('FoundationModels', 'DockKit', 'Cinematic')
 
 
 def objects(modules=MODULES):

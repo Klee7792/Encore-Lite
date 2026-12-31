@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(dir=OUT) as tmp:
     required.update((base.SHIMS / 'mobile/ui-imports.txt').read_text().split())
     if not args:
         # RepresentableTracking.swift goes by this name; the diagnostics look for the view inside it.
-        data = lib.read_bytes().replace(b'ChatGPTMessageInput.MessageInputUITextViewRepresentable', b'')
+        data = lib.read_bytes().replace(b'MessageInputUITextViewRepresentable', b'')
         for marker in (b'EncoreApps unsupported', b'EncoreApps callback', b'EncoreViewTrace', b'LoginScaffold',
                        b'MessageInputUITextView', b'ChatCollectionViewCell', b'ELGraph ',
                        b'ELWindow ', b'ELScene ', b'ELAsset ', b'encoreNoteTrace'):

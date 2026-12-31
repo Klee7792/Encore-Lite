@@ -124,12 +124,24 @@ extension UIHostingConfiguration where Background == EmptyView {
         defer { window.isHidden = true; window.rootViewController = nil }
         return body(size, host.view)
     }
+    private func hasFilters(_ layer: CALayer) -> Bool {
+        layer.filters?.isEmpty == false || layer.backgroundFilters?.isEmpty == false || layer.compositingFilter != nil || layer.sublayers?.contains(where: hasFilters) == true
+    }
+    private func isUpdating() -> Bool {
+        Thread.callStackReturnAddresses.contains {
+            var image = Dl_info()
+            return dladdr(UnsafeRawPointer(bitPattern: $0.uintValue), &image) != 0 && strstr(image.dli_fname, "/AttributeGraph") != nil
+        }
+    }
     public var uiImage: UIImage? {
         draw { size, view in
             let format = UIGraphicsImageRendererFormat()
             (format.scale, format.opaque) = (scale, isOpaque)
             return UIGraphicsImageRenderer(size: size, format: format).image { context in
-                if !view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) { view.layer.render(in: context.cgContext) }
+                // drawHierarchy has everything on the screen laid out first. Asked for while a view is being updated, that updates it inside its own
+                // update, and Swift ends the app (ChatGPT after signing in, issue 260). The layers alone lack nothing but filters such as a blur.
+                if hasFilters(view.layer), !isUpdating(), view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) { return }
+                view.layer.render(in: context.cgContext)
             }
         }
     }
