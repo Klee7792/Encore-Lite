@@ -17,6 +17,13 @@ The same package is for iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak
 This is a research project tested on two devices (iPhone X with iOS 16.7, iPhone 6s with iOS 15.8.8). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
 
+## Going back to an app's original version
+
+When a patch does not work well for an app, turn "App Store compatibility" off in "Settings", choose "Offload App" on that app (iOS removes
+the app itself but keeps its documents and data), and download it again from the App Store: the phone then reports its own iOS, so the store
+offers the last version for it. Apps that are patched already keep working; turn compatibility back on to patch new ones. See
+[docs/TWEAK.md](docs/TWEAK.md).
+
 ## Limits
 
 Apps that require iOS 26 or 27 have an encryption that these systems cannot open. The package decrypts them itself, on the phone and with the
