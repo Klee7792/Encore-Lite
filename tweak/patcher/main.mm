@@ -2455,7 +2455,7 @@ static bool automaticPass() {
     refreshEmbedded(apps, manual);
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")] ?: [NSMutableDictionary dictionary];
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
-    std::unique_ptr<RewriteSettings> settings;
+    std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
     for (auto &a : apps) if (!manual && ![skipped containsObject:a.identifier]) @autoreleasepool {
         try { undoHalfSigned(a); } catch (const std::exception &e) { say(@"%@: %s", a.name, e.what()); }
     }
@@ -2486,7 +2486,7 @@ static bool automaticPass() {
             }
         }
         if ([skipped containsObject:a.identifier]) continue;
-        NSDictionary *record = nil; NSString *adapter = nil;
+        NSDictionary *record = nil;
         if (conditionOf(a) != (update ? Patched : Store)) continue;
         if (update) {
             if (!(record = recordOf(a.identifier)) || !describes(record, a)) continue;
