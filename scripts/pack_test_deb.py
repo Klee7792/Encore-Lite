@@ -7,7 +7,7 @@ tweak/patcher or tweak/app touches. The layout stays that of tweak/build.py: con
 archive, files owned by root:wheel.
 
   pack_test_deb.py --arch iphoneos-arm64e --patcher build/ci-deb/encore-patch-iphoneos-arm64e \
-      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.6.9]
+      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.7.0]
 """
 import argparse
 import hashlib
@@ -155,7 +155,7 @@ def main():
     parser.add_argument('--patcher', required=True, type=Path)
     parser.add_argument('--app', required=True, type=Path, help='the built EncoreLite.app folder')
     parser.add_argument('--out-dir', required=True, type=Path)
-    parser.add_argument('--version', default='0.6.9')
+    parser.add_argument('--version', default='0.7.0')
     pack(parser.parse_args())
 
 
