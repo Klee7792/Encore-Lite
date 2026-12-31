@@ -65,7 +65,7 @@ jobs:
               out = out_dir / ('encore-patch-' + arch)
               subprocess.run(['clang++', '-target', 'arm64-apple-ios15.0', '-isysroot', sdk, '-mcpu=apple-a9',
                               '-fobjc-arc', *sources, '-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers',
-                              '-framework', 'Foundation', '-framework', 'Security', '-lz', '-std=c++17',
+                              '-framework', 'Foundation', '-framework', 'Security', '-lz', '-lsqlite3', '-std=c++17',
                               '-DENCORE_JAILBREAK=%d' % number, '-o', str(out)], check=True)
               target_platform(out, device=True, minimum=0x0f0000)
               subprocess.run(['strip', '-x', str(out)], check=True)
