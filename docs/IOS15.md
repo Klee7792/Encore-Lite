@@ -33,7 +33,7 @@ iOS 15.0 to 15.5 were not tested on a phone. What 15.0 to 15.3 lack was imitated
 
 That an app opens does not say that all of it works. What is simpler than on iOS 16:
 
-- Parts of frameworks that iOS 15 does not have at all are there so that an app starts, and do nothing: charts are empty, and App Intents, Live Activities and Shortcuts never run. They are written from Apple's interface files by [inert_module.py](../scripts/inert_module.py).
+- Parts of frameworks that iOS 15 does not have at all are there so that an app starts, and do nothing: charts are empty places of their size, and App Intents, Live Activities and Shortcuts never run. They are written from Apple's interface files by [inert_module.py](../scripts/inert_module.py).
 - Search tokens and suggestions are not shown, the context menu of a list for its chosen rows is missing, and shader effects do nothing.
 - Lock Screen widgets do not exist ([WidgetFamily.c](../shims/older15/runtime/WidgetFamily.c)).
 
@@ -53,6 +53,22 @@ That an app opens does not say that all of it works. What is simpler than on iOS
 - **Class data on the A12 and later.** Xcode signs the pointer from an Objective-C class to its data in arm64e code, and iOS 15.0 crashes on it while it loads the library. From 0.6.0 to 0.6.2 SpringBoard and the App Store did, on every start (issues 187 and 190). [tweak/build.py](../tweak/build.py) turns it off, and `tweak/tests/packages.py` looks. None of the test phones has such a chip.
 - **Device binaries built for iOS 15.0.** [tweak/build.py](../tweak/build.py) compiles the binaries and [build_decrypt_helper.sh](../scripts/build_decrypt_helper.sh) `--ios15` directly against the iPhoneOS SDK with deployment target 15.0 (rather than Catalyst), so ARC does not reference libobjc register thunks absent on iOS 15.
 - **Resilient protocol requirements and hooks.** Protocol requirement descriptors added after iOS 15 are weak-linked to NULL ([macho.py](../scripts/macho.py)) or exported as absolute NULL ([AttributedStringKeyDescriptors.s](../shims/older15/foundation/AttributedStringKeyDescriptors.s)) so iOS 15's Swift runtime skips them. Extended-existential runtime entry points in [lookup.cpp](../scripts/modern/swiftrt/proto/lookup.cpp) are resolved with `dlsym`. [ElleKit.h](../shims/common/ElleKit.h) checks that `MSHookFunction` lies in an executable Mach-O segment before calling it.
+
+## Horizontal collection views
+
+After a layout pass at zero height, setting a nonempty frame can make UIKit ask for item sizes before `setFrame:` returns. A parent that fills its size table just after setting the frame can then read an empty table. [InitialFlowLayout15.h](../shims/older15/uikit/InitialFlowLayout15.h) defers the first matching bounds invalidation and calls `invalidateLayout` as soon as UIKit's setter returns. The next layout pass picks up the new sizes.
+
+This applies to an untransformed collection view using UIKit's frame setter and a standard horizontal flow layout without self-sizing or pinned headers or footers. Its immediate parent must be both its data source and the delegate that supplies item sizes.
+
+Build [InitialFlowLayout.m](../tests/uikit/InitialFlowLayout.m) separately, sign it for the device and run it on iOS 15. It compares the native and adapted behavior in one process and exits with 77 on other systems.
+
+```
+xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 -fobjc-arc -fblocks -O2 \
+    tests/uikit/InitialFlowLayout.m -framework UIKit -framework Foundation \
+    -framework CoreGraphics -framework QuartzCore -o /tmp/InitialFlowLayout
+```
+
+On an iPhone 13 Pro Max (15.7.1) and an iPhone 6s (15.8.8, where Coolapk ended the same way, issue 266), five cases went from four premature size requests each to none. The other twelve kept their original callback counts and first item width. The test also checks scrolling, reloading, nested frame changes and cleanup after an exception.
 
 ## Building it
 
@@ -75,7 +91,6 @@ ipsw download ipsw --device iPhone8,1 --build 19A346 --dyld  the cache of iOS 15
 python3 scripts/build_ios16_tbds.py --cache CACHE --out build/ios15/19A346/tbds
 bash scripts/ios15_baseline.sh 20H19                         extract iOS 16.7 declarations used to link the library
 python3 scripts/build_lite.py --ios15 --prepared             build build/ios15/19G71/compat/EncoreApps16.dylib (min OS 15.0)
-python3 scripts/build_fixes.py                               build build/ios15/19G71/fixes/EncoreFixes.dylib (TabBarSizes.m alone, for fixes.txt)
 python3 scripts/build_observation.py --ios15                 companion libraries (same --ios15 flag for synchronization,
 python3 scripts/build_synchronization.py --ios15               image_playground, contact_provider, and the swift-darwin /
 python3 scripts/build_image_playground.py --ios15              swift-signal build.sh scripts)

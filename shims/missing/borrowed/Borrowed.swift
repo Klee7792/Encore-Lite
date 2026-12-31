@@ -5,6 +5,7 @@ import Foundation
 import SwiftUI
 import Observation
 #if ENCORE_IOS15
+import CoreMedia
 import _StringProcessing
 #endif
 
@@ -180,6 +181,19 @@ public struct EncoreAttributes: Hashable {
     let value: AttributeContainer
     public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
     public func hash(into hasher: inout Hasher) {}
+}
+public struct EncoreTime: Hashable {
+    let value: CMTime
+    public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
+    public func hash(into hasher: inout Hasher) {
+        guard value.isNumeric else { hasher.combine(value.flags.rawValue); return }
+        hasher.combine(value.seconds)                   // equal times can have different scales
+    }
+}
+public struct EncoreTimeRange: Hashable {
+    let value: CMTimeRange
+    public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
+    public func hash(into hasher: inout Hasher) { EncoreTime(value: value.start).hash(into: &hasher); EncoreTime(value: value.duration).hash(into: &hasher) }
 }
 // A number, as this format writes it, in a regular expression.
 public struct EncoreFloatFormat<Value: BinaryFloatingPoint> { let value: FloatingPointFormatStyle<Value> }

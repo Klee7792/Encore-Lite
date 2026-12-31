@@ -41,7 +41,8 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    since Encore Lite, are as the App Store delivered them and require iOS 17 to 27, and updates of patched apps, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
    binaries and shader libraries, signs them, keeps the originals and replaces the files. A failure is tried three times.
 3. `EncoreCellular` ([source](../tweak/cellular/EncoreCellular.m)), in CommCenter, keeps apps with extensions of kinds iOS 16 does not know from
-   ending the service that runs the modem. On RootHide, tweak injection has to be on for CommCenter.
+   ending the service that runs the modem. On RootHide, tweak injection has to be on for CommCenter. iOS 15 and 17 do not need it: `postinst` removes
+   it there, so nothing of the package is loaded into CommCenter. It removes `EncoreUIKit16` as well, which does nothing there but was loaded into every app.
 4. `EncoreApps16` and the smaller libraries provide what the apps ask for. `widget-memory` raises the widgets' memory limit. iOS sets its own again
    whenever it wakes a widget, so the limits are read every 50 ms; processes are listed only after one was started (issue 136). On RootHide it is signed
    with entitlements of its own ([widget-memory.plist](../tweak/package/widget-memory.plist)): without them it runs in an app's sandbox and sees no widget.
@@ -298,9 +299,11 @@ putting the App Store's files back, so an app stopped then has those; an export 
 
 "Delete App" has iOS uninstall the app with its data. `encore-patch` then forgets the files it kept.
 
-"Offload App" in the app's menu is Settings' "Offload App" (`IXAppInstallCoordinator` in `EncoreOffload`): iOS removes the app itself but
-keeps its documents, data and Home Screen icon, and the App Store downloads it again later. `encore-patch` then drops the patch record
-(`forget` in `encore-choices`), so the next download is a new one and is looked at from the start. It is shown for apps the App Store knows.
+"Offload App" in the app's menu is Settings' "Offload App" (`IXAppInstallCoordinator` in `offloadApp`): iOS removes the app itself but
+keeps its documents, data and Home Screen icon, and the App Store downloads it again later. The control app is sandboxed and cannot reach
+InstallCoordination, so it sends an `offload` request to `encore-patch` (`com.apple.private.InstallCoordination.allowed`) and reads the
+answer from `result.plist`; the daemon then drops the patch record and failure entry, so the next download is a new one and is looked at
+from the start. It is shown for apps the App Store knows.
 
 To get a version of an app that works instead of a patch that does not, turn "App Store compatibility" off in "Settings", offload the app
 with "Offload App" (keeping its data), and download it again from the App Store: the phone reports its own iOS then, so the store offers

@@ -16,10 +16,6 @@ on:
     paths:
       - '.github/workflows/build-deb.yml'
       - 'scripts/pack_test_deb.py'
-      - 'scripts/build_fixes.py'
-      - 'shims/mobile/TabBarSizes.m'
-      - 'shims/mobile/fixes.txt'
-      - 'tweak/ios15/system.h'
       - 'tweak/patcher/**'
       - 'tweak/app/**'
       - 'tweak/*.h'
@@ -77,9 +73,6 @@ jobs:
               print('built %s (%d bytes)' % (out, out.stat().st_size))
           PY
 
-      - name: Build iOS 15 fix library
-        run: python3 scripts/build_fixes.py --out build/ci-deb/EncoreFixes.dylib
-
       - name: Pack test debs
         env:
           VERSION: ${{ inputs.version || '0.6.9' }}
@@ -88,7 +81,7 @@ jobs:
           for arch in iphoneos-arm iphoneos-arm64 iphoneos-arm64e; do
             python3 scripts/pack_test_deb.py --arch "$arch" --version "$VERSION" \
               --patcher "build/ci-deb/encore-patch-$arch" --app build/app/EncoreLite.app \
-              --fixes build/ci-deb/EncoreFixes.dylib --out-dir build/ci-deb
+              --out-dir build/ci-deb
           done
           ls -lh build/ci-deb/*.deb
 
@@ -113,9 +106,6 @@ jobs:
               assert patch[:4] == b'\xcf\xfa\xed\xfe', patch[:4]
               app = next(body for name, body in files.items() if name.endswith('/Applications/EncoreLite.app/EncoreLite'))
               assert app[:4] == b'\xcf\xfa\xed\xfe'
-              fixes = next(body for name, body in files.items() if name.endswith('/usr/lib/encore-lite/15/EncoreFixes.dylib'))
-              assert fixes[:4] == b'\xcf\xfa\xed\xfe'
-              assert any(name.endswith('/usr/share/encore-lite/15/fixes.txt') for name in files)
               hashes = dict(line.split(None, 1)[::-1] for line in md5.splitlines())
               for name, body in files.items():
                   assert hashlib.md5(body).hexdigest() == hashes[name[2:]].strip(), name

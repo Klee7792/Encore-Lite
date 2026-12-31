@@ -396,6 +396,10 @@ Answering a call with zero is wrong for a function that is given work to run: th
 (`shims/missing/runtime/StartOnMainActor.swift`). When a button or field does nothing, look for the call with
 `/private/var/tmp/encore-log-missing`.
 
+The same goes for a modifier that is given a body. `animation(_:body:)` and `transaction(_:body:)` returned the view as it
+was, so nothing the body put around it showed: ChatGPT keeps two rows of buttons in the message box of Codex, hides one with
+`opacity` in such a body, and both were drawn over each other (`shims/missing/swiftui/AnimatorModifiers.swift`).
+
 ## The environment, child controllers and linked-on behavior
 
 Found with SoundCloud, which crashed seconds after launch and could not open a screen:
@@ -464,8 +468,11 @@ How names get to apps:
 - A function that returns `some View` also needs the descriptor of its result type exported (`...QOMQ`), or apps get NULL for the type.
   `build_mobile.py` stops when one is missing.
 - `shims/mobile/forced.txt` lists names iOS 16 has as well, but where apps have to get ours: `Binding`'s dynamic member (paths in an
-  Observable object held by `@State`), `Tab` (iOS 16.7 has a private one with another meaning), `Label(_:systemImage:)`, and
-  `ShapeStyle._apply(to:)`. Inside the library, jumps in `shims/mobile/*.c` lead to Apple's.
+  Observable object held by `@State`), `Tab` (iOS 16.7 has a private one with another meaning), `Label(_:systemImage:)`,
+  `ShapeStyle._apply(to:)`, and `ListSectionSpacing` with `listSectionSpacing(_:)`. iOS 16 has a private type of that name, one byte in
+  size and without `custom(_:)`, the trait key and the environment value. With the type from there and the rest from here, the modifier
+  filled less than the app had laid out for it, and SwiftUI took what was left in memory for a key path (ChatGPT's list of Codex tasks).
+  Inside the library, jumps in `shims/mobile/*.c` lead to Apple's.
 - The compiler drops a conformance that the SDK already declares for Apple's type. `shims/missing/borrowed` declares it for a type of
   our own with the same layout, and the build writes Apple's type into the record.
 - `#available(iOS 17, *)` is false inside the library. Never use it there.
@@ -616,6 +623,8 @@ Found for 0.4.13:
 - `CKSyncEngine` (iOS 17) never syncs here (`shims/newer/SyncEngine.swift`); Rex called it at address 0 (issue 40).
 - A weak reference to an object that is being deallocated gives nil instead of ending the app (`mobile/WeakReferences.c`, LINUX DO, issue 41).
 - A layout that asks for the data source while that is being set made ChatGPT run out of stack (`mobile/DataSourceInvalidation.m`).
+- `decodeObjectOfClass:NSArray.class` of an array of numbers throws on iOS 16, and TimeTree ended when Core Data fetched such a row. When an app
+  asks for a collection, numbers, strings, dates and data are allowed in it (`mobile/ArchivedCollections.m`).
 - ChatGPT's message field fills the height it is offered, and iOS 16 offers the composer its own height again: the field became 192 points high
   instead of 48 and the buttons were behind the keyboard. `RepresentableTracking.swift` gives that one field the height of its text.
 - Accelerate's functions with `$NEWLAPACK` (iOS 16.4) are the old ones under another name, except those that return a `float`: the old ones
@@ -706,29 +715,58 @@ In the patcher:
 - **RootHide's files** in an app's folder (`.jbroot`, `.original`, `.tweaked`) are not the app's (issue 160).
 - `(optional)` in the log tells what an app can do without. The rest, counted over many apps, is what to write next.
 
-Found for 0.6.8:
+## What 0.6.7 adds, from the reports after 0.6.6
 
-- **CoolMarket 16.7.7 on iOS 15: the tab bar asks for a title's width before it has any.** A page's tab bar (`RXCPageView.TitlePageTabBar`) keeps the
-  widths of its titles in an array and works them out in `layoutSubviews`, right after giving its inner collection view the frame that makes its flow
-  layout ask for the size of item 0. On iOS 17 a frame given to a collection view does not lay it out at once; on iOS 15 `-[UICollectionView setFrame:]`
-  prepares the layout at once (`collectionViewContentRect`, `_prepareToLoadData`, `prepareLayout`), and the bar's `collectionView:layout:sizeForItemAtIndexPath:`
-  reads an empty array, which Swift's bounds check ends with `EXC_BREAKPOINT` (`CoolMarket+0x20F0698`). `mobile/TabBarSizes.m` lays that collection
-  view's first frame down the way `UIScrollView` does, without preparing the layout; the bar then works its widths out and calls `reloadData` and
-  `layoutIfNeeded` itself, and the next layout pass has them.
+- **A result that nobody writes.** An `async` function that iOS lacks gets a stand-in which returns nothing (`AsyncIteratorThunk.s`). A generic result is written to a place the
+  caller names in `x0`, which the stand-in does not know, so the caller went on with what was in that memory. `CameraCaptureIntent.appContext` is such a function: Leica LUX
+  released its "context" in the first second (issues 90 and 237), and so did Halide. The real ones were in the library already, without Apple's names (`shims/intents/aliases.txt`).
+  `WidgetInfo.widgetConfigurationIntent(of:)` was another: Muse ended for people with a widget of it on the Home Screen (issue 255). Of 503 stand-ins in the logs of both test phones,
+  five have such a result; `GenericResults.swift` and `ExportStates.swift` have three of them now, and the other two (`Iterable`, `XPCDictionary`) are left.
+- **`LockedCameraCapture`** (iOS 18): camera apps ask at launch what their camera on the Lock Screen has left for them, and the call led to address 0 (Blackmagic Camera, issue 37).
+  `LockedCamera.swift` answers that there is nothing.
+- **Shaders of apps for iOS 26** read textures through `air.get_read_sampler`, which iOS 16's compiler does not know ("Encountered unlowered function call"). `lowerReads` in
+  `metallib.cpp` leaves out the sampler and the offset, which gives the call that Metal 3.0 has. The place of the call is taken by an addition nobody uses, because the metadata
+  counts instructions.
+- **A type from two sides.** iOS 16 has a private `ListSectionSpacing` of one byte. Apps got that one, and `custom(_:)`, the trait and the environment value from here:
+  `listSectionSpacing(_:)` filled less than the app had laid out, and SwiftUI took what was left in memory for a key path (Codex in ChatGPT, issues 98, 111, 158 and 189; found by
+  DrAhmedHesham and RyanWu080). All of it is in `forced.txt` now, and
+  `animation(_:body:)` and `transaction(_:body:)` show what their body puts around the view (pull request 161).
+- **A version check of the program's own.** Antigravity asks `sysctlbyname` for the version, so no import can be answered for it, and a picker's tags had one type where they are made
+  and another where the type is asked for (issues 200 and 230; found by shuke12306). `settleNewerTypes` in `rewrite.cpp` writes the answer into the file, for versions that the
+  program needs anyway. What asks for a later one (26.4 for `task(name:)`) goes on asking, there as where such a view is made. `tweak/tests/own_check.py`.
+- **An empty literal** ends the regex compiler of iOS 16.0, which takes the last character of it. `ignoreCapturesInTypedOutput` added one (Claude on 16.0.2, issues 210 and 243).
+- **Layout guides are not nil.** `UITabBarController.contentLayoutGuide` (iOS 26) was, and a constraint to it throws (Windows App, issue 244).
+- **Signing in with an https callback** (iOS 17.4) works in a web view of the app, which sees the address before it is opened (`WebSignIn.h`; Trakt, issue 248). The system's window
+  belongs to Safari and tells the app only of redirects to a scheme. Cookies are the app's own, and a link that arrives by mail opens in Safari, not there.
+- **On iOS 15:** `HKUnit` answers for units it does not know (Muse, issue 220). A text view with the newer text engine in its container gets the older one over the same text
+  (Gemini's answers, issue 220; `Methods15.m`). Content of a toolbar with state of its own is read while its container is still being made (`SettledValue.c`, Salt Player, issue 250), and items
+  behind an `if` keep their last value when the other branch comes (Claude, issue 258): iOS 15 makes the items once.
+  Charts are an empty place with the size they are given: they told SwiftUI zeros about themselves, which ended Salt Player at its statistics. And installd takes apps whose watch
+  app has widgets (Muse 21, issues 218 and 220): iOS 15 wants a class or a storyboard from every extension, also from those that never run on the phone.
+- **`STRICT` tables on iOS 15.0 to 15.3.** SQLite there is 3.36.0, and the word came with 3.37 (iOS 15.4 has 3.37.0). Claude makes its database that way after signing in, tries again in memory
+  when that fails, and then ends itself with "In-memory database could not be created" (issues 263, 265 and 268). `StrictTables.c` stands before `sqlite3_prepare`, `_v2`, `_v3` and
+  `sqlite3_exec` and, where SQLite is older, puts spaces in place of the word. `tests/mobile/StrictTables.c`.
+- **A conformance the SDK has already is left out without an error.** `Gradient` is a shape style since iOS 16, and `_ShapeView<Rectangle, Gradient>` does not exist without that: Swift ends the
+  app when it asks for the type. ChatGPT's list of chats has such a view at its lower edge, so it ended after login, at the sidebar and at older chats (issues 258, 260 and 268), on all of iOS 15.
+  `Public16.swift` had said it since 0.6.0, but the compiler takes a second declaration for a mistake, warns (the warnings are off) and writes nothing. It is written for a stub of the type now
+  (`GradientStyle15.swift`, `stub/SwiftUI15.swift`). `CMTime` and `CMTimeRange` as `Hashable` were lost the same way; C types go through `Borrowed.swift`.
+  `check_lite_ios15.py` looks for every conformance that is written down in `shims/older15`.
+- **Gradients on iOS 15 make their own view.** A style that only has `_apply` for a gradient draws nothing there: `Color.blue.gradient`, and linear, radial, elliptical and angular gradients of
+  one, were empty places until 0.6.7. `EncoreDrawnStyle` hands the view to the style of iOS 15 that it stands for. `SeparatorShapeStyle` is inside of iOS 15's SwiftUI already, and empty: apps
+  get ours (`shims/older15/forced.txt`; iOS 16's own is fine). `tests/mobile/Styles15.swift` shows all of them.
+- **The A12 gets no segment of ours.** Since 0.6.0 the patcher puts what replaces newer instructions into a segment of its own (`processor.cpp`). Muse, Coolapk and Netflix ended at once on
+  the iPhone XS, XS Max and XR (issues 228, 231 and 259; probably 262 and a comment on 37): Muse and Coolapk get that segment for a single instruction, and Netflix ended inside the library
+  that has it. No other chip was reported. The A12 is the only one that lacks an instruction and has the processor's own check of code pages, which is taken for the reason; there was no
+  A12 to try it on. On arm64e chips the code goes into free space behind the load commands, or the instruction stays, as before 0.6.0.
 
-Found for 0.6.9:
+## What our fork adds
 
-- **CoolMarket on iOS 15 in the test package: the fix of 0.6.8 was not in it.** The test package replaces only `encore-patch` and the control
-  app in the released 0.6.6 package; its compatibility libraries stay the released ones, so `mobile/TabBarSizes.m` was not in the
-  `EncoreApps16.dylib` the phone loaded: the crash report had no Encore image, and the same `EXC_BREAKPOINT` came back. The patcher now
-  adds small libraries of their own to apps (`fixes.txt` in the data folder, `RewriteSettings::extraLibraries` in `rewrite.cpp`): the
-  library named there is embedded next to EncoreApps16 and loaded by the app. On iOS 15 that is `EncoreFixes.dylib`
-  (`scripts/build_fixes.py`, signed on its own from `TabBarSizes.m`), which `com.coolapk.app` receives. `adapterOf` includes it, so an app
-  patched without it counts as outdated and is patched again; apps without an entry keep their adapter and are left alone. The class of
-  the tab bar is looked up again a few times if it is not known when the library loads.
 - **Offload App in the control app: the sandbox did not let it reach InstallCoordination.** `demoteAppToPlaceholderWithBundleID:...`
   called from the app failed at the XPC connection ("Couldn't communicate with a helper application.", the alert in `IMG_0057.PNG`): the app
   is sandboxed (`container` profile) and has neither the `com.apple.private.InstallCoordination.allowed` entitlement nor a lookup for
   installcoordinationd. The request `offload` now goes to `encore-patch` like the other actions (`serve`, `offloadApp`); the daemon runs
   without a sandbox and carries `com.apple.private.InstallCoordination.allowed`, and on success drops the app's patch record and failure
   entry (as `forget` did). The control app waits for the answer in `result.plist` and shows `uninstall.failed` with the reason if it failed.
+- **Test packages now sit on the released 0.6.8 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
+  and the control app, so fixes that live in the compatibility libraries (such as `InitialFlowLayout15.h` for CoolMarket on iOS 15.8.8,
+  issue 266) did not reach the phone while the base was 0.6.6.

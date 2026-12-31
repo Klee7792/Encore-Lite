@@ -5,7 +5,6 @@ static const char *const kProvided15[] = {
     "/usr/lib/swift/libswift_errno.dylib", "/usr/lib/swift/libswift_stdio.dylib", "/usr/lib/swift/libswift_signal.dylib",
     "/System/Library/Frameworks/ImagePlayground.framework/ImagePlayground",
     "/System/Library/Frameworks/ContactProvider.framework/ContactProvider",
-    "/usr/lib/EncoreFixes.dylib",                    // one app's small fix (shims/mobile/fixes.txt, TabBarSizes.m)
 };
 static const ELSystem kSystem15 = {
     .major = 15, .oldestMinor = 0, .newestMinor = -1, .byMinor = true, .folder = "15",
