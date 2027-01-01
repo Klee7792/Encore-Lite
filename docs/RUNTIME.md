@@ -103,6 +103,8 @@ ones, so such apps cannot run on this phone.
 - A class that an app mentions only in the name of a type (`[NewClass]?` that is passed on or described) has no such reference. It gets its
   placeholder when that name is looked up (`NamedClasses.h`, `encore_name_classes`). Names of iOS itself and names put together at run time are
   left alone. Not found: a class with the same name as a protocol earlier in the name (`NSObject`), which is then written as a reference to it.
+- A long SwiftUI environment no longer ends the app when it is let go (`PropertyListRelease.m`, from pull request 308 by ifyz): iOS 15 and 16 take one
+  element down inside of the other, and 16,000 of them are more than the main thread's stack holds. Test on a phone: `tests/mobile/PropertyListRelease.swift`.
 - `-registerForTraitChanges:withHandler:`, `-registerForTraitChanges:withTarget:action:` and
   `-unregisterForTraitChanges:` exist on views, view controllers, presentation controllers and window scenes
   (`TraitObserver.m`), next to the Swift spellings.
