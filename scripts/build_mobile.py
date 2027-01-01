@@ -6,6 +6,7 @@
 """
 from pathlib import Path
 from hashlib import sha256
+import os
 import subprocess
 import tempfile
 import sys
@@ -35,6 +36,10 @@ if missing_inputs:
 if args == ['--check-inputs']:
     print('Local mobile baseline present')
     sys.exit(0)
+
+# Modules of its own. tweak/ios17/build_compat.py uses another compiler, and both put SwiftUI into the cache all programs share: with the other one's,
+# `#available(iOS 26, *)` in Apple's inlined functions was taken for granted (2027-01-01, when both ran at once).
+os.environ['CLANG_MODULE_CACHE_PATH'] = str(base.ROOT / 'build/module-cache' / ('ios15' if ios15 else 'ios16'))
 
 OUT = base.ROOT / ('build/ios15/19G71/compat' if ios15 else 'build/mobile')
 OUT.mkdir(parents=True, exist_ok=True)
@@ -73,6 +78,11 @@ with tempfile.TemporaryDirectory(dir=OUT) as tmp:
             typeless.append(text)
     if typeless:
         raise ValueError('Functions without their result type: ' + '; '.join(typeless))
+    # shims/subviews/MobileModifiers.swift: our stand-ins for the newer modifiers use the older ones. Without them they use themselves, without end.
+    used = set(subprocess.check_output(['nm', '-uj', lib], text=True).split())
+    for older in ('_$s7SwiftUI13_TaskModifierVMa', '_$s7SwiftUI18_TaskValueModifierVMa', '_$s7SwiftUI16TagValueTraitKeyVMa'):
+        if older not in used:
+            raise ValueError(f'{older} is not used: a stand-in for a newer modifier calls itself')
     read_through_slots(lib)
     subprocess.run(['codesign', '--verify', '--strict', lib], check=True)
     print(sha256(lib.read_bytes()).hexdigest(), len(exports), 'exports')

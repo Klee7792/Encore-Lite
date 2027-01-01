@@ -7,7 +7,7 @@
 A name is exported if the current SDK has it and iOS 17.0 has not (build/ios17/sdk.txt and ref/VERSION/have.txt), or if it is in FORCED. A source that
 declares a type iOS 17.0 has would give that type twice: DEDUPED ones lose the declaration (without_dups.py), others stop the build.
 """
-import hashlib, json, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -28,6 +28,8 @@ SWIFT = ['xcrun', 'swiftc', *mac_sdk.SWIFT, '-target', TARGET, '-O', '-wmo', '-e
          '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks', '-Xfrontend',
          '-disable-cross-import-overlays']
 CLANG = ['clang', '-target', TARGET, *mac_sdk.CLANG, '-O2', '-w', '-DENCORE_SYSTEM=17']
+os.environ['CLANG_MODULE_CACHE_PATH'] = str(ROOT / 'build/module-cache/ios17')        # why: scripts/build_mobile.py
+TITLE_ALIGNMENT = 'UINavigationItemTitleAlignment' in (Path(mac_sdk.SDK) / 'System/iOSSupport/System/Library/Frameworks/UIKit.framework/Headers/UINavigationItem.h').read_text()
 # name, sources, ABI module name (None: the names are given in the source), more flags
 MODULES = [
     ('EncoreConcurrency', ['subviews/Concurrency.swift'], None, []),
@@ -52,7 +54,7 @@ MODULES = [
     ('EncorePasskeys', ['missing/frameworks/Passkeys.swift'], 'AuthenticationServices', []),
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
-    ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
+    ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', [] if TITLE_ALIGNMENT else ['-DENCORE_TITLE_ALIGNMENT', '-import-objc-header', str(HERE / 'compat/Traits17.h')]),
     ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
@@ -336,6 +338,7 @@ def main():
     for name, error in failed:
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name)
+    if failed: sys.exit('%d modules did not compile' % len(failed))      # 0.6.9 to 0.6.15 went out without the traits: nobody had read the line above
     defined = {s for p in objects.values() for s in defined_names(p)}
     system = have17 - set(FORCED)
     system_types = type_names(system)
