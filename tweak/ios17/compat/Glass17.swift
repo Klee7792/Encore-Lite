@@ -1,5 +1,5 @@
-// SwiftUI of iOS 26 that apps for it count on, in the looks iOS 17 has: glass is a blurred material, glass buttons are bordered capsules, and
-// what only tunes how iOS 26 draws its bars changes nothing. Module SwiftUI (module-abi-name).
+// SwiftUI of iOS 26 that apps for it count on, in the looks iOS 17 has, except for glass, which is drawn as iOS 26 does (shims/mobile/GlassView.m).
+// What only tunes how iOS 26 draws its bars changes nothing. Module SwiftUI (module-abi-name).
 import SwiftUI
 import UIKit
 
@@ -28,11 +28,12 @@ public struct Glass: Equatable, Sendable {
     enum Kind { case regular, clear, identity }
     var kind: Kind
     var color: Color?
+    var isInteractive = false
     public static var regular: Glass { Glass(kind: .regular) }
     public static var clear: Glass { Glass(kind: .clear) }
     public static var identity: Glass { Glass(kind: .identity) }
     public func tint(_ color: Color?) -> Glass { var it = self; it.color = color; return it }
-    public func interactive(_ isEnabled: Bool = true) -> Glass { self }
+    public func interactive(_ isEnabled: Bool = true) -> Glass { var it = self; it.isInteractive = isEnabled; return it }
 }
 
 public struct DefaultGlassEffectShape: Shape {
@@ -41,16 +42,62 @@ public struct DefaultGlassEffectShape: Shape {
     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { Capsule().sizeThatFits(proposal) }
 }
 
+@_silgen_name("encoreGlassMake") private func glassMake() -> Unmanaged<UIView>
+@_silgen_name("encoreGlassGroupMake") private func glassGroupMake() -> Unmanaged<AnyObject>
+@_silgen_name("encoreGlassGroupSet") private func glassGroupSet(_ group: AnyObject, _ spacing: Double)
+@_silgen_name("encoreGlassSet") private func glassSet(_ view: UIView, _ look: Int, _ tint: UIColor?, _ group: AnyObject?, _ unionID: AnyObject?,
+                                                     _ outline: (@convention(block) (CGRect) -> Unmanaged<CGPath>?)?, _ motion: (@convention(block) (CGFloat, CGFloat, CGFloat, CGFloat) -> Void)?)
+
+// The name of a union: two are the same if the app's ID and namespace are.
+private final class GlassName: NSObject {
+    let id: AnyHashable, namespace: Namespace.ID
+    init(_ id: AnyHashable, _ namespace: Namespace.ID) { self.id = id; self.namespace = namespace }
+    override func isEqual(_ other: Any?) -> Bool { (other as? GlassName).map { $0.id == id && $0.namespace == namespace } ?? false }
+    override var hash: Int { id.hashValue }
+}
+private enum GlassGroupKey: EnvironmentKey { static var defaultValue: AnyObject? { nil } }
+private enum GlassUnionKey: EnvironmentKey { static var defaultValue: GlassName? { nil } }
+extension EnvironmentValues {
+    fileprivate var encoreGlassGroup: AnyObject? { get { self[GlassGroupKey.self] } set { self[GlassGroupKey.self] = newValue } }
+    fileprivate var encoreGlassUnion: GlassName? { get { self[GlassUnionKey.self] } set { self[GlassUnionKey.self] = newValue } }
+}
+
+// How far a finger has stretched the glass: what lies on it goes along.
+private final class GlassMotion: ObservableObject {
+    @Published var scale = CGSize(width: 1, height: 1)
+    @Published var offset = CGSize.zero
+}
+private struct GlassPlate<S: Shape>: UIViewRepresentable {
+    let look: Int, color: Color?, shape: S, group: AnyObject?, union: GlassName?
+    let motion: GlassMotion
+    func makeUIView(context: Context) -> UIView { glassMake().takeUnretainedValue() }
+    func updateUIView(_ view: UIView, context: Context) {
+        let shape = shape, motion = motion
+        glassSet(view, look, color.map { UIColor($0) }, group, union, { Unmanaged.passRetained(shape.path(in: $0).cgPath) }, { [weak motion] x, y, dx, dy in
+            motion?.scale = CGSize(width: x, height: y)
+            motion?.offset = CGSize(width: dx, height: dy)
+        })
+    }
+}
+
 private struct GlassLook<S: Shape>: ViewModifier {
     let glass: Glass
     let shape: S
+    var isProminent = false
+    @Environment(\.encoreGlassGroup) private var group
+    @Environment(\.encoreGlassUnion) private var union
+    @Environment(\.isEnabled) private var isEnabled
+    @StateObject private var motion = GlassMotion()
     func body(content: Content) -> some View {
-        content.background {
-            if glass.kind != .identity {
-                shape.fill(glass.kind == .clear ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
-                    .overlay { if let color = glass.color { shape.fill(color.opacity(0.7)) } }
+        content
+            .environment(\.encoreGlassUnion, nil)           // it is this glass that was meant
+            .scaleEffect(motion.scale).offset(motion.offset)
+            .background {
+                if glass.kind != .identity {
+                    GlassPlate(look: (glass.kind == .clear ? 1 : 0) | (isProminent ? 2 : 0) | (glass.isInteractive && isEnabled ? 4 : 0), color: glass.color, shape: shape,
+                               group: group, union: union, motion: motion).accessibilityHidden(true)
+                }
             }
-        }
     }
 }
 
@@ -60,7 +107,9 @@ extension View {
     }
     @MainActor @preconcurrency public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { self }
     nonisolated public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View { self }
-    @MainActor @preconcurrency public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View { self }
+    @MainActor @preconcurrency public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View {
+        environment(\.encoreGlassUnion, id.map { GlassName(AnyHashable($0), namespace) })
+    }
 }
 
 public struct GlassEffectTransition: Sendable {
@@ -69,18 +118,49 @@ public struct GlassEffectTransition: Sendable {
     public static var identity: GlassEffectTransition { GlassEffectTransition() }
 }
 
+private final class GlassGroup: ObservableObject { let it = glassGroupMake().takeUnretainedValue() }
+// The pieces inside flow together when they are closer than the spacing. Apple's distance for that is the spacing itself.
+private struct GlassGrouping: ViewModifier {
+    let spacing: CGFloat
+    @StateObject private var group = GlassGroup()
+    func body(content: Content) -> some View {
+        glassGroupSet(group.it, Double(spacing))
+        return content.environment(\.encoreGlassGroup, group.it)
+    }
+}
 @MainActor @preconcurrency public struct GlassEffectContainer<Content: View>: View {
+    let spacing: CGFloat
     let content: Content
-    public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { content }
+    public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.spacing = spacing ?? 8; self.content = content() }
+    public var body: some View { content.modifier(GlassGrouping(spacing: spacing)) }
 }
 
+private struct GlassButton: ButtonStyle {
+    let glass: Glass, isProminent: Bool
+    @Environment(\.controlSize) private var size
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        // The sizes of iOS's own bordered buttons, which glass ones share.
+        let (across, along): (CGFloat, CGFloat) = size == .mini || size == .small ? (10, 5) : size == .large || size.isLargest ? (20, 15) : (12, 7)
+        let red = configuration.role == .destructive
+        configuration.label
+            .font(size == .mini || size == .small ? .subheadline : .body)
+            .padding(.horizontal, across).padding(.vertical, along)
+            .foregroundStyle(isProminent ? AnyShapeStyle(Color.white) : red ? AnyShapeStyle(Color.red) : AnyShapeStyle(Color.primary))
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(Capsule())
+            .modifier(GlassLook(glass: isProminent && red && glass.color == nil ? glass.tint(.red) : glass, shape: Capsule(), isProminent: isProminent))
+    }
+}
+private extension ControlSize {
+    var isLargest: Bool { String(describing: self) == "extraLarge" }        // a case of iOS 17
+}
 public struct GlassButtonStyle: PrimitiveButtonStyle {
     let glass: Glass
     public init() { glass = .regular }
     public init(_ glass: Glass) { self.glass = glass }
     public func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.bordered).buttonBorderShape(.capsule).tint(glass.color)
+        Button(configuration).buttonStyle(GlassButton(glass: glass.interactive(), isProminent: false))
     }
 }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle {
@@ -89,7 +169,7 @@ extension PrimitiveButtonStyle where Self == GlassButtonStyle {
 public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        Button(configuration).buttonStyle(GlassButton(glass: .regular.interactive(), isProminent: true))
     }
 }
 

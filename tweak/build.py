@@ -162,7 +162,7 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v5, data):
+def components(jailbreak, patcher, installer, launch, store, cellular, glass, decrypt_v5, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
     number, root, embeds, system = jailbreak
     build = ROOT / 'build'
@@ -180,6 +180,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
         TWEAKS + 'EncoreLaunch.dylib': launch,
         TWEAKS + 'EncoreStore.dylib': store,
         TWEAKS + 'EncoreCellular.dylib': cellular,
+        TWEAKS + 'EncoreGlass.dylib': glass,
     }
     texts = {
         **ios16.texts(data), **ios17.texts(embeds),
@@ -188,6 +189,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
         TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
         TWEAKS + 'EncoreCellular.plist': HERE / 'cellular/EncoreCellular.plist',
+        TWEAKS + 'EncoreGlass.plist': HERE / 'glass/EncoreGlass.plist',
         'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/ipadecrypt-LICENSE': ROOT / 'third_party/ipadecrypt-helper/LICENSE',
@@ -275,6 +277,8 @@ def main():
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'), '--ios15')
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     decrypt_v5 = device_go(HERE / 'decrypt' / 'encore-decrypt.go', 'encore-decrypt', entitlements=HERE / 'decrypt/entitlements.plist')
+    glass = OUT / 'device/EncoreGlass.dylib'            # the compositor's half of Liquid Glass, the same file for every jailbreak
+    run('bash', str(HERE / 'glass/build.sh'), str(glass), version())
     with ThreadPoolExecutor() as pool:
         hosts = [pool.submit(host, number) for number in (0, 1)]
         built = {}
@@ -288,7 +292,7 @@ def main():
                   for folder, name, more in (('installer', 'EncoreInstaller', ('-lsqlite3',)), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore', '-DENCORE_VERSION="%s"' % version())))))
         for one in hosts: one.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
-            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), decrypt_v5, data)
+            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), glass, decrypt_v5, data)
             out = package(architecture, files)
             print('%s: %d files, %.1f MB' % (out, len(files), out.stat().st_size / 1e6))
 
