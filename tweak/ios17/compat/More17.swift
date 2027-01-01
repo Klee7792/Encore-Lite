@@ -64,11 +64,15 @@ extension Spring {
 }
 
 extension PhaseAnimator {
-    // On iOS 17.0, a continuous PhaseAnimator (without a trigger) can spin forever in SwiftUI's
-    // Update.dispatchActions RunLoop observer (100% main-thread CPU watchdog hang, e.g. Notion's
-    // ShimmerView returning .linear(duration: 0) for the reset phase). Forwarding to the triggered
-    // initializer with a constant trigger renders the initial phase without entering the broken loop.
+    // Without a trigger, a PhaseAnimator goes from phase to phase for ever. If the animation to one of them takes no time, iOS 17.0 can do that without
+    // ever leaving Update.dispatchActions, until the watchdog ends the app (Notion's ShimmerView resets with .linear(duration: 0), issue 382).
+    // Only then does it stay at the first phase, as one with a trigger that never changes. All others run as they should.
     nonisolated public init<S: Sequence>(encoreSteady phases: S, content: @escaping (Phase) -> Content, animation: @escaping (Phase) -> Animation?) where S.Element == Phase {
-        self.init(phases, trigger: false, content: content, animation: animation)
+        if phases.contains(where: { takesNoTime(animation($0)) }) { self.init(phases, trigger: false, content: content, animation: animation) }
+        else { self.init(phases, content: content, animation: animation) }
     }
+}
+private func takesNoTime(_ animation: Animation?) -> Bool {
+    guard let animation else { return false }
+    return [.linear(duration: 0), .easeInOut(duration: 0), .easeIn(duration: 0), .easeOut(duration: 0), .timingCurve(0, 0, 1, 1, duration: 0)].contains(animation)
 }

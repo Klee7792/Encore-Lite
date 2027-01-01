@@ -46,6 +46,7 @@ def main():
     link.symlink_to(folder)
     stubs.OUT, stubs.wanted = here / 'tbds', public
     cache = folder / 'dyld_shared_cache_arm64e'
+    if not cache.exists(): cache = folder / 'dyld_shared_cache_arm64'      # A10 and older, as the iPad 6
     sys.argv = ['x', '--cache', str(cache)]
     stubs.main()
     images = sorted(stubs.dsc.Cache(str(cache)).by_path)

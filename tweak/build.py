@@ -238,7 +238,7 @@ def archive(files):
 def package(architecture, files):
     root, embeds, system = JAILBREAKS[architecture][1:]
     if embeds:
-        firmware, systems, darwin = '15.0', 'iOS 15, iOS 16 or iOS 17.0 to 17.3', '21.*|22.*|23.[0-3].*'
+        firmware, systems, darwin = '15.0', 'iOS 15, iOS 16, iOS 17.0 to 17.3 or iOS 17.7', '21.*|22.*|23.[0-36].*'
     else:
         firmware, systems, darwin = '15.0', 'iOS 15 or iOS 16', '21.*|22.*'
     fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEM@', system).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(

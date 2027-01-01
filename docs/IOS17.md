@@ -1,5 +1,8 @@
 # iOS 17
 
+**iOS 17.7 (experimental):** there is a library for 17.7 too, for devices that stop at iPadOS 17, such as the iPad 6. An earlier build of it ran on an iPad 6
+with 17.7.11 (pull request 274 by Tamim468); nobody here has one. iOS 17.4 to 17.6 are refused, by the hooks and by the installer.
+
 Encore Lite is one package. On iOS 17.0 to 17.3.1, with a rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak, it looks and
 works as on iOS 16 ([TWEAK.md](TWEAK.md)): apps that require up to iOS 18 are patched as they arrive and brought up to date with each new
 version. Inside there are two halves, and the phone picks its own as it runs ([System.h](../tweak/System.h)):
@@ -8,7 +11,7 @@ version. Inside there are two halves, and the phone picks its own as it runs ([S
 |---|---|---|
 | what is different | [ios16/system.h](../tweak/ios16/system.h) | [ios17/system.h](../tweak/ios17/system.h) |
 | what is packed | [ios16/parts.py](../tweak/ios16/parts.py) | [ios17/parts.py](../tweak/ios17/parts.py) |
-| library | one, `shims/` | one for each of 17.0, 17.1, 17.2 and 17.3: `shims/` and [ios17/compat](../tweak/ios17/compat) |
+| library | one, `shims/` | one for each of 17.0, 17.1, 17.2, 17.3 and 17.7: `shims/` and [ios17/compat](../tweak/ios17/compat) |
 
 The hooks, the patcher and the control app are the same files for both. The rootful package has no half for iOS 17 and refuses to install there.
 
@@ -79,9 +82,9 @@ On an Apple silicon Mac with Apple's command line tools, `ldid`, `ipsw` and Pyth
 
 ```
 scripts/modern/swiftrt/fetch_sources.sh                          Swift's sources, for RangeSet
-ipsw extract --dyld --dyld-arch arm64e --remote <url of .ipsw>   the shared cache of iOS 17.0, 17.1, 17.2, 17.3 and 18.6
+ipsw extract --dyld --dyld-arch arm64e --remote <url of .ipsw>   the shared cache of iOS 17.0, 17.1, 17.2, 17.3 and 18.6, and of 17.7 (arm64: an iPad)
 python3 tweak/ios17/reference.py 17.0 <folder of the cache>      once for each of them: what that system exports
-python3 tweak/ios17/build_compat.py 17.0                         once for each of 17.0 to 17.3: its library
+python3 tweak/ios17/build_compat.py 17.0                         once for each of 17.0 to 17.3 and 17.7: its library
 python3 tweak/build.py                                           the packages, with both halves
 python3 tweak/tests/system17.py                                  what patched and exported apps take from the library is in it
 ```

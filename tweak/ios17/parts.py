@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build/ios17'
-SYSTEMS = ('17.0', '17.1', '17.2', '17.3')
+SYSTEMS = ('17.0', '17.1', '17.2', '17.3', '17.7')
 NAMES = ('EncoreApps16.dylib', 'libswift_errno.dylib', 'libswift_stdio.dylib', 'libswift_signal.dylib')        # the first as the shims look for it
 
 

@@ -49,7 +49,7 @@ def main():
         cases = {
             (14, 8): unsupported, (15, 0): (15, 0, -1), (15, 1): (15, 0, -1), (15, 6): (15, 0, -1), (15, 8): (15, 0, -1),
             (16, 0): (16, 0, -1), (16, 7): (16, 0, -1),
-            (17, 0): (17, 0, 3), (17, 3): (17, 0, 3), (17, 4): unsupported,
+            (17, 0): (17, 0, 7), (17, 3): (17, 0, 7), (17, 4): unsupported, (17, 5): unsupported, (17, 6): unsupported, (17, 7): (17, 0, 7), (17, 8): unsupported,
             (18, 0): unsupported,
         }
         for (major, minor), want in cases.items():
@@ -61,12 +61,12 @@ def main():
         assert flags[3:11] == ['1', '1', '1', '1', '1', '1', '1', '0'], flags
         for env, want in [({}, (16, 0, -1)), ({'ENCORE_SYSTEM': '16'}, (16, 0, -1)),
                           ({'ENCORE_SYSTEM': '15.6'}, (15, 0, -1)), ({'ENCORE_SYSTEM': '15.8'}, (15, 0, -1)), ({'ENCORE_SYSTEM': '14.8'}, unsupported),
-                          ({'ENCORE_SYSTEM': '17'}, (17, 0, 3)), ({'ENCORE_SYSTEM': '17.3'}, (17, 0, 3)),
+                          ({'ENCORE_SYSTEM': '17'}, (17, 0, 7)), ({'ENCORE_SYSTEM': '17.3'}, (17, 0, 7)), ({'ENCORE_SYSTEM': '17.7'}, (17, 0, 7)),
                           ({'ENCORE_SYSTEM': '17.4'}, unsupported), ({'ENCORE_SYSTEM': '99'}, unsupported),
                           ({'ENCORE_SYSTEM': 'bogus'}, unsupported)]:
             got = run(['here'], env={**os.environ, **env})
             assert got == want, (env, got, want)
-        print('%d host-selection cases passed' % (len(cases) + 10))
+        print('%d host-selection cases passed' % (len(cases) + 11))
 
 
 if __name__ == '__main__':

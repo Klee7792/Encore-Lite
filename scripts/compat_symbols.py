@@ -31,7 +31,7 @@ SYSTEM_NAMES = {'views.o': [b'_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includi
 renamed_objects = set()
 
 
-def keep_system_names(obj, names=None):
+def keep_system_names(obj, names=None, each=2):        # each: 2 for a function that returns `some`, whose result type has a name too
     """Rename the object's own uses of SYSTEM_NAMES, which shims/mobile/SystemGesture.c leads to SwiftUI."""
     names = names or SYSTEM_NAMES[Path(obj).name]
     data = bytearray(Path(obj).read_bytes())
@@ -49,8 +49,8 @@ def keep_system_names(obj, names=None):
         if kind & 0xe == 0 and any(text in (n, n + b'QOMQ') for n in names):
             data[start:start + len(text)] = text.replace(b'7SwiftUI', b'7ENCOREU', 1)
             renamed += 1
-    if renamed != 2 * len(names):
-        raise ValueError(f'{renamed} uses of system names, expected {2 * len(names)}')
+    if renamed != each * len(names):
+        raise ValueError(f'{renamed} uses of system names, expected {each * len(names)}')
     Path(obj).write_bytes(bytes(data))
     renamed_objects.add(Path(obj).name)
 
