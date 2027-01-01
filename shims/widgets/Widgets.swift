@@ -25,3 +25,9 @@ extension WidgetCenter {
         }
     }
 }
+
+extension WidgetCenter {
+    // Relevance is for the Smart Stack of iOS 18: there is nothing to make anew here (Parcel, issue 356).
+    @_silgen_name("$s9WidgetKit0A6CenterC19invalidateRelevance6ofKindySS_tF")
+    public func encoreInvalidateRelevance(ofKind kind: String) {}
+}

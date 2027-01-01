@@ -118,6 +118,12 @@ static id registerWithTarget(id self, SEL _cmd, NSArray *traits, id target, SEL 
     });
 }
 
+// -registerForTraitChanges:withAction: sends the action to the owner itself. It has to be a method: as a forwarded message it is not there for
+// class_getInstanceMethod, and Fantastical, which exchanges it with its own at launch, was left with a replacement that called itself.
+static id registerWithAction(id self, SEL _cmd, NSArray *traits, SEL action) {
+    return registerWithTarget(self, _cmd, traits, self, action);
+}
+
 static void unregisterTraitChanges(id self, SEL _cmd, id token) { encoreStopObservingTraits(token); }
 
 __attribute__((constructor))
@@ -126,6 +132,7 @@ static void installObjectiveCTraitRegistration(void) {
         if ([cls instancesRespondToSelector:@selector(registerForTraitChanges:withHandler:)]) continue;
         class_addMethod(cls, @selector(registerForTraitChanges:withHandler:), (IMP)registerWithHandler, "@@:@@?");
         class_addMethod(cls, @selector(registerForTraitChanges:withTarget:action:), (IMP)registerWithTarget, "@@:@@:");
+        class_addMethod(cls, sel_registerName("registerForTraitChanges:withAction:"), (IMP)registerWithAction, "@@:@:");
         class_addMethod(cls, @selector(unregisterForTraitChanges:), (IMP)unregisterTraitChanges, "v@:@");
     }
 }

@@ -273,6 +273,9 @@ def compile_objects(work, modern=False, ios15=False):
             c('../older15/runtime/SettledValue.c', cdesk, False)
             c('../older15/runtime/StrictTables.c', cdesk, False)
             c('../older15/runtime/CodingKeys15.c', cdesk, False)
+            c('../older15/runtime/TaskMemory15.c', cdesk, False)
+            c('../older15/runtime/CastNote.c', cdesk, False)
+            c('../older15/photos/Avif15.m', ccat + ['-I', str(ROOT / 'build/avif/out/include')])        # linked in build_local_compat.py
             c('../older15/frameworks/PathShapes15.c', cdesk, False)
             for source in ('EditMenu15.m', 'Classes15.m', 'Methods15.m'):
                 c('../older15/uikit/' + source)
@@ -323,6 +326,7 @@ def compile_objects(work, modern=False, ios15=False):
             # iOS 26, most of it written for iOS 17 first: glass, corners, and the analysis of speech.
             compat = ROOT / 'tweak/ios17/compat'
             sw('EncoreGlass', [compat / 'Glass17.swift', compat / 'Text26.swift', 'swiftui/Corners26.swift'], 'glass.o', 'SwiftUI', extra=checks_off + noauto + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector'])
+            sw('EncoreTextDirection', [compat / 'TextDirection17.swift'], 'text-direction.o', 'SwiftUI', extra=checks_off + noauto + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector'])
             sw('EncoreLineHeight', [compat / 'LineHeight26.swift'], 'line-height.o', 'CoreText', extra=checks_off + noauto + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector'])
             for name, source, abi in (('EncoreRoles26', 'swiftui/Roles26.swift', None), ('EncoreCorners', 'uikit/Corners26.swift', 'UIKit'),
                                       ('EncoreSpeech', 'frameworks/Speech26.swift', 'Speech'), ('EncoreIntents26', 'frameworks/Intents26.swift', 'AppIntents'),
@@ -454,6 +458,7 @@ def compile_objects(work, modern=False, ios15=False):
         older16_sources = [('WebSignIn', '_AuthenticationServices_SwiftUI'), ('Purchases', 'StoreKit')]
         if not ios15:
             older16_sources.append(('Foreground', 'AppIntents'))
+            older16_sources.append(('IntentLists', '_AppIntents_UIKit'))        # iOS 15 has all of it from inert_module.py
         for source, abi in older16_sources:
             sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi)
         # Modules written like the system's own, whose SDK versions are closed to Catalyst or already have what is added here.
@@ -488,7 +493,7 @@ def compile_objects(work, modern=False, ios15=False):
        extra=('-import-objc-header', str(SRC / 'frameworks/AuthenticationServices.h')))
     if not modern:
         framework_sources = [('Charts', 'Charts', cat), ('ChartsScroll', 'Charts', cat), ('ChartsPlots', 'Charts', cat), ('AppShortcuts', 'AppIntents', cat),
-                             ('CameraCapture', '_AVKit_SwiftUI', cat), ('LockedCamera', 'LockedCameraCapture', desk), ('ExportStates', 'AVFoundation', cat), ('GenericResults', 'WidgetKit', cat),
+                             ('CameraCapture', '_AVKit_SwiftUI', cat), ('GameControllerEvents', '_GameController_SwiftUI', cat), ('LockedCamera', 'LockedCameraCapture', desk), ('ExportStates', 'AVFoundation', cat), ('GenericResults', 'WidgetKit', cat),
                              ('PhotosPicker', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)]
         if ios15:
             framework_sources = [e for e in framework_sources if e[0] not in ('Charts', 'ChartsScroll', 'ChartsPlots', 'AppShortcuts')]
@@ -502,7 +507,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('frameworks/LockedCameraCases.s')
     if modern or not ios15:
         sw('EncoreAppIntentsAdditions', ['frameworks/AppIntents.swift'], 'AppIntents.o', 'AppIntents')
-    for source in ('VisionBridge.m', 'RoomPlanView.c', 'AuthenticationServicesCompat.m'):
+    for source in ('VisionBridge.m', 'RoomPlanView.c', 'AuthenticationServicesCompat.m', 'GameControllerInteraction.m'):
         c('frameworks/' + source, arc=True)
     c('frameworks/RoomPlan.s', name='RoomPlanAliases.o')
     if modern or not ios15:

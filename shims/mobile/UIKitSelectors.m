@@ -10,6 +10,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include "../common/PrimaryAction.h"
 
 enum {
     kVoid, kObject, kInteger, kDouble, kPoint, kSize, kRect, kInsets,
@@ -25,12 +26,6 @@ static const StandIn kGenerated[] = {
 // -updateTraitsIfNeeded (iOS 17): "propagate trait changes now". iOS 16 delivers
 // trait changes synchronously when the hierarchy changes, so nothing is pending.
 static void encoreNothing(id self, SEL _cmd) {}
-
-// -performPrimaryAction (iOS 17.4): controls send their primary action only while enabled.
-static void encorePerformPrimaryAction(id self, SEL _cmd) {
-    UIControl *control = (UIControl *)self;
-    if (control.enabled) [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
-}
 
 static IMP implementation(const StandIn *entry) {
     const void *key = sel_registerName(entry->getter);

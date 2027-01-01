@@ -11,6 +11,12 @@ extension View {
                                 action: @escaping (TranslationSession) async -> Void) -> some View {
         self
     }
+
+    @available(iOS 18.0, macCatalyst 26.0, *)
+    nonisolated public func translationTask(source: Locale.Language? = nil, target: Locale.Language? = nil,
+                                            action: @escaping (TranslationSession) async -> Void) -> some View {
+        self
+    }
 }
 
 extension View {

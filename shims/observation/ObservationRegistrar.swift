@@ -7,6 +7,38 @@ import Dispatch
 @_silgen_name("encoreReaderIsBody") private func isBody(_ reader: UInt64) -> Bool
 @_silgen_name("encoreReaderIsShown") private func isShown(_ reader: UInt64) -> Bool
 
+@_silgen_name("encoreReaderIsRepresentable") private func isRepresentable(_ reader: UInt64) -> Bool
+@_silgen_name("encoreReaderIsContainer") private func isContainer(_ reader: UInt64) -> Bool
+
+// UIKit representables (main thread only). SwiftUI does not run updateUIView again because an attribute was invalidated, so as a
+// reader of the graph a representable never answered: it was refreshed four times and then the content of the window was made
+// anew, for every change that ChatGPT's side menu or its text field had read. Newer versions run the update once more, and so do we:
+// - what the update itself reads is watched by trackUpdate, which repeats it;
+// - for what was read when the view was made, `repeats` holds the update.
+nonisolated(unsafe) private var updatedReader: UInt64 = 0
+nonisolated(unsafe) private var representables: [UInt64: (() -> Void)?] = [:]
+func readingForItself(_ update: () -> Void) {
+  let reader = viewReader()
+  guard reader != 0 else { return update() }
+  let outer = updatedReader
+  updatedReader = reader
+  defer { updatedReader = outer }
+  update()
+}
+
+/// The representable that is made or updated now, if it read a model when it was made; 0 if not.
+@_silgen_name("encoreMadeRepresentable")
+public func madeRepresentable() -> UInt64 {
+  guard !representables.isEmpty else { return 0 }
+  let reader = viewReader()
+  return representables[reader] == nil ? 0 : reader
+}
+/// How to update it again; nil when it is dismantled.
+@_silgen_name("encoreRepeatRepresentable")
+public func repeatRepresentable(_ reader: UInt64, _ update: (() -> Void)?) {
+  if let update { representables[reader] = .some(update) } else { representables.removeValue(forKey: reader) }
+}
+
 // Diagnostic: with /private/var/tmp/encore-log-observation present, every observed
 // read and write is appended to /private/var/tmp/encore-observation.txt.
 private let observationLogging = access("/private/var/tmp/encore-log-observation", F_OK) == 0
@@ -55,10 +87,14 @@ private func scheduleReaders(_ change: ReaderChange, _ readers: Set<UInt64>) {
         pending = [:]
         return changes
       }
-      var batch = Set<ReaderDependency>()
+      var batch = Set<ReaderDependency>(), again = Set<UInt64>()
       for (change, readers) in changes {
         let current = change.source.table?.withCriticalRegion { $0[change.key] }
         for view in readers where current?.contains(view) != true {
+          if let update = representables[view] {
+            if again.insert(view).inserted { update?() }
+            continue
+          }
           batch.insert(ReaderDependency(view: view, change: change))
         }
       }
@@ -435,8 +471,23 @@ public struct ObservationRegistrar: Sendable {
   ) {
     #if ENCORE_MOBILE
     let reader = viewReader()
-    if reader != 0 {
-      _ = extent.readers.withCriticalRegion { $0[keyPath, default: []].insert(reader) }
+    if reader != 0, reader == updatedReader {
+      // It may have read this when it was made, too.
+      extent.readers.withCriticalRegion { readers in
+        guard readers[keyPath]?.remove(reader) != nil, readers[keyPath]!.isEmpty else { return }
+        readers.removeValue(forKey: keyPath)
+      }
+    } else if reader != 0 {
+      let new = extent.readers.withCriticalRegion { $0[keyPath, default: []].insert(reader).inserted }
+      if new, representables[reader] == nil {
+        if isRepresentable(reader) {
+          representables[reader] = .some(nil)
+        } else if isContainer(reader) {
+          extent.readers.withCriticalRegion { readers in
+            if readers[keyPath]?.remove(reader) != nil, readers[keyPath]!.isEmpty { readers.removeValue(forKey: keyPath) }
+          }
+        }
+      }
       if awaitingViews.withCriticalRegion({ $0[reader] != nil }) {
         let whole = isBody(reader)
         awaitingViews.withCriticalRegion { waiting in

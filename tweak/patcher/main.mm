@@ -408,7 +408,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
 static NSString *adapterOf(const RewriteSettings &s) {
     CC_SHA256_CTX c; CC_SHA256_Init(&c);
     auto add = [&](const std::string &t) { CC_SHA256_Update(&c, t.c_str(), (CC_LONG)t.size() + 1); };
-    add(kEmbeds ? "20" : "18");               // the rules in rewrite.cpp: count up when they change
+    add(kEmbeds ? "21" : "19");               // the rules in rewrite.cpp: count up when they change
     for (auto *names : {&s.compatExports, &s.forced, &s.splitOverlaySymbols, &s.catalog}) {
         for (auto &n : std::set<std::string>(names->begin(), names->end())) add(n);
         add("");
@@ -584,8 +584,9 @@ static void keep(Change &c, NSString *folder) {
     writeFile(c.stored, c.data.data(), c.data.size(), nullptr); Bytes().swap(c.data);
 }
 
-// The programs of an app and every library in it that they load by themselves, directly or through another. The others are only loaded when the
-// app asks for them: one of ChatGPT's 400 is, for a feature few have, and an iPhone 8 could not decrypt it (issue 154).
+// The program of an app and every library in it that it loads by itself, directly or through another. The others are only loaded when the
+// app asks for them: one of ChatGPT's 400 is, for a feature few have, and an iPhone 8 could not decrypt it (issue 154). Or only an extension
+// loads them, like Google's for sharing: the app opens without it (issue 350).
 static std::set<std::string> loadedAtLaunch(NSString *app) {
     std::map<std::string, std::vector<std::string>> loads, named; std::vector<std::string> next;
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
@@ -598,7 +599,7 @@ static std::set<std::string> loadedAtLaunch(NSString *app) {
         const std::string name = rel.UTF8String; uint32_t kind = 0; if (read) memcpy(&kind, d.data() + 12, 4);
         if (read) loads[name] = encore_loads(d);
         named[rel.lastPathComponent.UTF8String].push_back(name);
-        if (!read || kind == 2) next.push_back(name);       // MH_EXECUTE: the app itself and its extensions
+        if ((!read || kind == 2) && name.find(".appex/") == std::string::npos) next.push_back(name);       // MH_EXECUTE
     }
     std::set<std::string> out(next.begin(), next.end());
     while (!next.empty()) {
@@ -802,9 +803,57 @@ static uint32_t librariesNeed(NSString *app, uint32_t host) {
     if (whole) known[key] = need;
     return need;
 }
+// Whether iOS ends the program as it is opened, because it names a function that this iOS does not have. It can say that it runs here all the same:
+// Linktree is for iOS 15.5, and a library in its program was built with a C++ function of iOS 18 (issue 318). Only for programs with chained fixups, for
+// those iOS looks up all names at once. Of a program that can have hundreds of megabytes, this reads the load commands and that list.
+static bool programLacks(NSString *path) {
+    static std::mutex one; static std::unique_ptr<ExportSource> exports;
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW); struct stat st;
+    if (fd < 0) return false;
+    if (fstat(fd, &st)) { close(fd); return false; }
+    Bytes d = commandsOf(path);
+    uint32_t count = 0, built = 0, list[2] = {0}; size_t names = 0;
+    if (!d.empty()) memcpy(&count, d.data() + 16, 4);
+    for (size_t at = 32, i = 0; i < count && at + 16 <= d.size(); i++) {
+        uint32_t c[4]; memcpy(c, d.data() + at, 16);
+        if (c[1] < 8) break;
+        if (c[0] == 0x32 && at + 20 <= d.size()) memcpy(&built, d.data() + at + 16, 4);         // LC_BUILD_VERSION: what it was made with
+        if (c[0] == 0x80000034) { names = at; memcpy(list, c + 2, 8); }                         // LC_DYLD_CHAINED_FIXUPS
+        at += c[1];
+    }
+    bool found = names && list[1] && list[1] < (128u << 20) && (off_t)list[0] + list[1] <= st.st_size;
+    if (found) {                                                // the list right behind the load commands
+        const uint32_t place = (uint32_t)((d.size() + 15) & ~(size_t)15);
+        memcpy(d.data() + names + 8, &place, 4); d.resize(place + list[1]);
+        found = pread(fd, d.data() + place, list[1], list[0]) == (ssize_t)list[1];
+    }
+    close(fd);
+    if (!found || (built && built <= hostVersion())) return false;
+    std::lock_guard<std::mutex> lock(one);
+    try { if (!exports) exports = encore_cache_exports(); return encore_lacks(d, *exports); } catch (const std::exception &) { return false; }
+}
+// Kept from one run to the next in programs.plist, as this is asked for every app that is not patched. Written only when something is new: a change
+// in this folder can start the next run (RootHide).
+static NSString *statePath(NSString *name);
+static bool programLacksKept(const App &a) {
+    static std::mutex one; static NSMutableDictionary *known;
+    NSString *program = [a.path stringByAppendingPathComponent:a.executable], *file = statePath(@"programs.plist"); struct stat st;
+    if (stat(program.fileSystemRepresentation, &st)) return false;
+    NSString *now = [NSString stringWithFormat:@"%lld %lld %u", (long long)st.st_mtimespec.tv_sec, (long long)st.st_size, hostVersion()];
+    std::lock_guard<std::mutex> lock(one);
+    if (!known) known = [NSMutableDictionary dictionaryWithContentsOfFile:file] ?: [NSMutableDictionary dictionary];
+    NSArray *old = known[a.path];
+    if ([old isKindOfClass:NSArray.class] && old.count == 2 && [old[0] isEqual:now]) return [old[1] boolValue];
+    const bool lacks = programLacks(program);
+    known[a.path] = @[now, @(lacks)];
+    for (NSString *path in known.allKeys) if (access(path.fileSystemRepresentation, F_OK)) [known removeObjectForKey:path];
+    [known writeToFile:file atomically:YES];                    // the control app may not, and does not need to
+    return lacks;
+}
 // The same for the app as a whole: its libraries and its program.
 static uint32_t appNeeds(const App &a, uint32_t host) {
-    return std::max(librariesNeed(a.path, host), spanLeftOut(a.path, [a.path stringByAppendingPathComponent:a.executable]) ? kSpanSystem : 0);
+    const uint32_t need = std::max(librariesNeed(a.path, host), spanLeftOut(a.path, [a.path stringByAppendingPathComponent:a.executable]) ? kSpanSystem : 0);
+    return need || !programLacksKept(a) ? need : ((host >> 16) + 1) << 16;         // a newer one, which is not known: its Info.plist is wrong
 }
 static std::vector<App> installedApps() {
     const uint32_t host = hostVersion();
@@ -2017,25 +2066,26 @@ static void report() {
     tell(@"status.plist", out);
 }
 
-// Tells EncoreStore which apps need nothing more ("settled"), and EncoreLaunch which ones not to hold back, although they are as the App Store delivered them: those the user restored, and
-// those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
-// Also those that were here already (look). And tells EncoreInstaller which apps are patched by themselves ("patched"): only for those does the App
+// Tells EncoreStore which apps need nothing more ("settled"), and EncoreLaunch which ones have our signature ("signed") and which ones not to hold back,
+// although they are as the App Store delivered them: those the user restored, and those that failed `tries` times, with the reason.
+// Paths, because an update of an app has another one and is new again. Also those that were here already (look). And tells EncoreInstaller which apps are patched by themselves ("patched"): only for those does the App
 // Store get to see a newer iOS when it looks for updates.
 static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
     NSDictionary *here = hereAlready(); NSMutableArray *patched = [NSMutableArray array];
-    NSMutableArray *left = [NSMutableArray array], *waits = [NSMutableArray array], *settled = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
+    NSMutableArray *left = [NSMutableArray array], *waits = [NSMutableArray array], *settled = [NSMutableArray array], *resigned = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
     for (auto &a : apps) {
         names[a.identifier] = a.name;
         if (a.hidden) [waits addObject:a.path];
         const Condition condition = conditionOf(a);             // unreadable: it is still arriving
         if (!a.waits && condition != Unreadable && (!a.needsNewer || condition != Store)) [settled addObject:a.path];
+        if (NSDictionary *record = condition == Patched ? recordOf(a.identifier) : nil; record && describes(record, a)) [resigned addObject:a.path];
         NSDictionary *failure = failures[a.identifier]; const bool ours = byItself(a, here);
         if (ours && ![skipped containsObject:a.identifier]) [patched addObject:a.identifier];
         if ([skipped containsObject:a.identifier]) [left addObject:a.path];
         else if ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries) { [left addObject:a.path]; failed[a.path] = text(failure[@"reason"]); }
         else if (!ours && (a.needsNewer || a.decrypted)) [left addObject:a.path];
     }
-    [@{@"left": left, @"failed": failed, @"waits": waits, @"settled": [settled arrayByAddingObjectsFromArray:left]} writeToFile:kLaunchState atomically:YES];
+    [@{@"left": left, @"failed": failed, @"waits": waits, @"signed": resigned, @"settled": [settled arrayByAddingObjectsFromArray:left]} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
     notify_post("dev.px86.encore-lite.waiting");           // EncoreLaunch: which icons show the ring
     if (![[NSArray arrayWithContentsOfFile:kPatchedList] isEqual:patched]) {

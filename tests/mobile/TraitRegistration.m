@@ -58,5 +58,15 @@ int main(void) { @autoreleasepool {
     assert(calls(@[NewerTrait.class], elevated) == 0);
     assert(calls(@[OwnTrait.class], elevated) == 1 && calls(@[@"NoSuchTrait"], elevated) == 1 && calls(@[], elevated) == 1 && calls(nil, elevated) == 1);
     assert(calls(@[vertical], base) == 0 && calls(@[], base) == 0);
+
+    // -registerForTraitChanges:withAction: sends the action to the owner itself (Fantastical exchanges the method with its own).
+    Owner *owner = [[Owner alloc] initWithPresentedViewController:[UIViewController new] presentingViewController:nil];
+    owner.traits = turned;
+    id token = registerWithAction(owner, NULL, @[vertical], @selector(changed));
+    notifyRegistrations(owner, base);
+    assert(owner.calls == 1);
+    unregisterTraitChanges(owner, NULL, token);
+    notifyRegistrations(owner, base);
+    assert(owner.calls == 1);
     puts("Trait registrations passed");
 } }

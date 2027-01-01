@@ -89,6 +89,21 @@ _Bool encoreReaderIsBody(uint64_t reader) {
     return !strcmp(name, "DynamicBody") || !strcmp(name, "StaticBody");
 }
 
+// Whether a reader is the attribute that makes and updates a UIKit representable.
+_Bool encoreReaderIsRepresentable(uint64_t reader) {
+    if (!pthread_main_np() || !resolve || !none) return 0;
+    const uint32_t attr = resolve((Weak){(uint32_t)reader, (uint32_t)(reader >> 32)});
+    return attr && attr != *none && !strcmp(ruleName(attr), "PlatformViewChild");
+}
+
+// Whether a reader is a container that makes its children: what is read then belongs to a value being set up, such as the first
+// value of a @State. Newer versions do not watch that, and the container does not read it again.
+_Bool encoreReaderIsContainer(uint64_t reader) {
+    if (!pthread_main_np() || !resolve || !none) return 0;
+    const uint32_t attr = resolve((Weak){(uint32_t)reader, (uint32_t)(reader >> 32)});
+    return attr && attr != *none && !strcmp(ruleName(attr), "DynamicContainerInfo");
+}
+
 static void runBodyOnce(uint32_t attr) {
     if (!outputValue || !isDynamicBody(attr)) return;
     for (unsigned i = 0; i < pendingBodyCount; i++) if (pendingBodies[i] == attr) return;

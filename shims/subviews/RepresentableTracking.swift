@@ -13,6 +13,8 @@ import UIKit
 
 @_silgen_name("encoreTrackUpdate")
 private func trackUpdate(_ update: () -> Void, _ changed: () -> @Sendable () -> Void)
+@_silgen_name("encoreMadeRepresentable") private func madeRepresentable() -> UInt64
+@_silgen_name("encoreRepeatRepresentable") private func repeatRepresentable(_ reader: UInt64, _ update: (() -> Void)?)
 
 private typealias WitnessTable = UnsafeMutablePointer<UnsafeRawPointer?>
 @_silgen_name("encoreRepresentableSlots")
@@ -77,6 +79,8 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: @autoclosure
 @MainActor private final class LastUpdate {
     var pass = 0
     var repeatUpdate: (() -> Void)?
+    var reader: UInt64 = 0                                  // not 0 if the view read a model when it was made
+    var afterMaking: (() -> Void)?                          // the update to run then
     var measure: ((ProposedViewSize) -> CGSize?)?           // iOS 15 only
 
     static var key: UInt8 = 0
@@ -94,6 +98,12 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: @autoclosure
         pass += 1
         let current = pass
         repeatUpdate = nil
+        let made = madeRepresentable()
+        if made != 0 { reader = made }
+        if reader != 0 {
+            afterMaking = again                             // held here, not by the table of readers
+            repeatRepresentable(reader) { [weak self] in self?.afterMaking?() }
+        }
         trackUpdate(update) {
             // Reached only if the update read a model.
             repeatUpdate = again
@@ -110,6 +120,8 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: @autoclosure
         pass += 1
         repeatUpdate = nil
         measure = nil
+        if reader != 0 { repeatRepresentable(reader, nil) }
+        (reader, afterMaking) = (0, nil)
     }
 }
 

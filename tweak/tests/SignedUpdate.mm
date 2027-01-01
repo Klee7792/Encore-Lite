@@ -68,14 +68,35 @@ static void testUpdate(NSString *root) {
            @"commit failed");
 }
 
+// Which libraries an app cannot open without: those of its own program, not those that only an extension loads (Google on an iPhone SE, issue 350).
+static void testAtLaunch(NSString *root) {
+    NSString *app = [root stringByAppendingPathComponent:@"Launch.app"], *source = [root stringByAppendingPathComponent:@"empty.c"];
+    auto at = [&](NSString *rel) { NSString *path = [app stringByAppendingPathComponent:rel]; makeFolder(path.stringByDeletingLastPathComponent); return path; };
+    writeFile(source, "int main(void) { return 0; }", 28, nullptr);
+    auto build = [&](NSString *rel, bool library, NSArray *with) {
+        NSMutableArray *command = [@[@"/usr/bin/xcrun", @"clang", source, @"-o", at(rel), @"-Wl,-headerpad_max_install_names"] mutableCopy];
+        if (library) [command addObjectsFromArray:@[@"-dynamiclib", @"-install_name", [@"@rpath/" stringByAppendingString:[rel substringFromIndex:11]]]];
+        for (NSString *other in with) [command addObject:at(other)];
+        NSTask *task = [NSTask launchedTaskWithLaunchPath:command[0] arguments:[command subarrayWithRange:NSMakeRange(1, command.count - 1)]]; [task waitUntilExit];
+        expect(!task.terminationStatus, rel);
+    };
+    NSString *deep = @"Frameworks/Deep.framework/Deep", *kit = @"Frameworks/Kit.framework/Kit", *share = @"Frameworks/Share.framework/Share", *later = @"Frameworks/Later.framework/Later";
+    build(deep, true, @[]); build(kit, true, @[deep]); build(share, true, @[]); build(later, true, @[]);
+    build(@"Launch", false, @[kit]); build(@"PlugIns/Share.appex/Share", false, @[share]);
+    const auto needed = loadedAtLaunch(app);
+    expect(needed.count(kit.UTF8String) && needed.count(deep.UTF8String), @"a library of the app itself is not needed at launch");
+    expect(!needed.count(share.UTF8String), @"a library of an extension stops the app");
+    expect(!needed.count(later.UTF8String), @"a library that nothing loads stops the app");
+}
+
 int main() {
     @autoreleasepool {
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"encore-signed-test." stringByAppendingString:NSUUID.UUID.UUIDString]];
         if (!root || mkdir(root.fileSystemRepresentation, 0700)) { perror("test directory"); return 1; }
         try {
-            testUpdate(root);
+            testUpdate(root); testAtLaunch(root);
             remove(root);
-            puts("Staging, signing selection, rollback and commit passed");
+            puts("Staging, signing selection, rollback, commit and libraries at launch passed");
             return 0;
         } catch (const std::exception &error) {
             remove(root);

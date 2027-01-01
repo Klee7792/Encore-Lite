@@ -58,10 +58,14 @@ static BOOL prepareResponder(SEL selector) {
 static BOOL forwardsItself(id object, SEL selector) {
     static _Thread_local int asking;
     if (asking) return YES;
+    // KVO forwards an intercepted setter to the implementation on its superclass.
+    Class type = object_getClass(object);
+    if (sOlder && !strncmp(class_getName(type), "NSKVONotifying_", sizeof("NSKVONotifying_") - 1) &&
+        class_getInstanceMethod(class_getSuperclass(type), selector)) return YES;
     static IMP original;
     SEL signature = @selector(methodSignatureForSelector:);
     if (!original) original = class_getMethodImplementation(objc_getClass("NSObject"), signature);
-    if (class_getMethodImplementation(object_getClass(object), signature) == original) return NO;
+    if (class_getMethodImplementation(type, signature) == original) return NO;
     asking = 1;
     const BOOL does = ((id (*)(id, SEL, SEL))objc_msgSend)(object, signature, selector) != nil;
     asking = 0;
@@ -227,6 +231,10 @@ static void installMisc(void) {
         CGPoint offset = ((CGPoint (*)(id, SEL))objc_msgSend)(self, sel_registerName("contentOffset"));
         ((void (*)(id, SEL, CGPoint, BOOL))objc_msgSend)(self, sel_registerName("setContentOffset:animated:"), offset, NO);
     }, "v@:", NO);
+    add("UITabBarController", "isTabBarHidden", ^BOOL(id self) {
+        id bar = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("tabBar"));
+        return ((BOOL (*)(id, SEL))objc_msgSend)(bar, sel_registerName("isHidden"));
+    }, "B@:", NO);
     add("UITabBarController", "setTabBarHidden:animated:", ^(id self, BOOL hidden, BOOL animated) {
         id bar = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("tabBar"));
         ((void (*)(id, SEL, BOOL))objc_msgSend)(bar, sel_registerName("setHidden:"), hidden);

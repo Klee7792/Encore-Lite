@@ -12,6 +12,7 @@ extension Tagged: EncoreCodingKeys15.CodingKeyRepresentable where Raw: EncoreCod
     var codingKey: any CodingKey { raw.codingKey }
     init?<T: CodingKey>(codingKey: T) { guard let raw = Raw(codingKey: codingKey) else { return nil }; self.raw = raw }
 }
+@_silgen_name("encoreLeftOutCount") func leftOut() -> Int32
 enum AccountTag {}
 enum Feature: String, Codable, EncoreCodingKeys15.CodingKeyRepresentable { case voice, canvas }
 enum Level: Int, Codable, EncoreCodingKeys15.CodingKeyRepresentable { case low = 1, high = 2 }
@@ -39,6 +40,15 @@ struct Answer: Codable, Equatable { let accounts: [Tagged<AccountTag, String>: A
             return try text == #"[{"id":1},"x"]"# && JSONDecoder().decode([Plain: String].self, from: Data(text.utf8)) == [Plain(id: 1): "x"]
         }
         check("the text of an error elsewhere") { do { _ = try JSONDecoder().decode([Tagged<AccountTag, String>: Int].self, from: Data(#"{"a":"b"}"#.utf8)); return false } catch DecodingError.typeMismatch(_, let c) { return c.codingPath.map(\.stringValue) == ["a"] } }
+        check("many types of keys, one after the other") {          // each is compared with those before it in the runtime's table of types
+            func nested<T: Codable & Hashable & EncoreCodingKeys15.CodingKeyRepresentable>(_ key: T, _ depth: Int) throws -> Bool {
+                let written = try JSONEncoder().encode([key: depth])
+                guard try JSONDecoder().decode([T: Int].self, from: written) == [key: depth] else { return false }
+                return try depth == 0 || nested(Tagged<T, T>(key), depth - 1)
+            }
+            return try nested("k", 40) && nested(7, 40)
+        }
+        print("the system left out K: Hashable", leftOut(), "times")
         exit(failed)
     }
 }

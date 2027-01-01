@@ -607,7 +607,44 @@ static const char *enc_plain_existentials(const char *name, size_t len, size_t *
     *out_len = at;
     return good ? out : NULL;
 }
-static const void *enc_plain_existential(const void *shape, int unique) {
+// The protocols of a shape, from its requirements ("Self: P") instead of its text. The text has names only, and the runtime finds no private protocol by its
+// name ("6Module5Proto33_...LL_p", with the file it is private to). A requirement leads to the description itself.
+// {flags, text, counts of parameters, requirements, key arguments, more}, the same counts for what is given, then the requirements {flags, parameter, what}.
+// Returns how many, -1 for what is not read here; `any`: 0 if only a class can have them (ProtocolClassConstraint).
+static int enc_shape_protocols(const void *shape, int unique, uintptr_t *out, int room, size_t *any) {
+    const char *at = (const char *)shape + (unique ? 0 : 4);
+    uint32_t flags; uint16_t counts[4]; int found = 0;
+    memcpy(&flags, at, 4); memcpy(counts, at + 8, 8); at += 16;
+    if ((flags & 0x100) && !(flags & 0x1000)) return -1;            // lists of parameters that are not the usual ones
+    if (flags & 0x2000) return -1;                                  // packs
+    at += (flags & 0x100 ? 8 : 0) + (flags & 0x200 ? 4 : 0) + (flags & 0x400 ? 4 : 0);
+    if (!(flags & 0x800)) at += (counts[0] + 3) & ~3;
+    *any = 1;
+    for (int i = 0; i < counts[1]; i++, at += 12) {
+        uint32_t what; int32_t who, target; memcpy(&what, at, 4); memcpy(&who, at + 4, 4); memcpy(&target, at + 8, 4);
+        if (strcmp(at + 4 + who, flags & 0x100 ? "qd__" : "x")) continue;                   // not Self
+        if ((what & 0x1f) == 0x1f) { *any = 0; continue; }          // AnyObject
+        if ((what & 0x1f) == 2) return -1;                          // a superclass
+        if (what & 0x1f) continue;                                  // what its types are
+        uintptr_t protocol = (uintptr_t)(at + 8 + (target & ~3));
+        if (target & 1) protocol = *(const uintptr_t *)protocol;
+        if (!protocol || found == room) return -1;
+        if (target & 2) { protocol |= 1; *any = 0; }                // one of Objective-C
+        else if (!(*(const uint32_t *)protocol >> 16 & 1)) *any = 0;
+        out[found++] = protocol;
+    }
+    return found;
+}
+static const void *enc_required_existential(const void *shape, int unique) {
+    uintptr_t protocols[16]; size_t any; const int count = enc_shape_protocols(shape, unique, protocols, 16, &any);
+    if (count <= 0) return NULL;
+    const void *(*make)(size_t, const void *, size_t, const uintptr_t *) = (const void *(*)(size_t, const void *, size_t, const uintptr_t *))old_sym("swift_getExistentialTypeMetadata");
+    const void *type = make ? make(any, NULL, (size_t)count, protocols) : NULL;
+    if (!type || !enc_shape_is_metatype(shape, unique)) return type;
+    const void *(*meta)(const void *) = (const void *(*)(const void *))old_sym("swift_getExistentialMetatypeMetadata");
+    return meta ? meta(type) : NULL;
+}
+static const void *enc_named_existential(const void *shape, int unique) {
     static const void *(*lookup)(const char *, size_t, const void *, const void *const *);
     if (!lookup) lookup = (const void *(*)(const char *, size_t, const void *, const void *const *))dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInContext");
     const char *text = enc_shape_text(shape, unique); size_t prefix = enc_shape_prefix(text);
@@ -618,6 +655,10 @@ static const void *enc_plain_existential(const void *shape, int unique) {
     if (enc_shape_is_metatype(shape, unique)) { copy[prefix++] = 'X'; copy[prefix++] = 'p'; }
     copy[prefix] = 0;
     return lookup(copy, prefix, NULL, NULL);
+}
+static const void *enc_plain_existential(const void *shape, int unique) {
+    const void *type = enc_named_existential(shape, unique);
+    return type ? type : enc_required_existential(shape, unique);
 }
 // Asked for by code of the app itself, once for each type: the result is kept there.
 __attribute__((visibility("default"))) const void *swift_getExtendedExistentialTypeMetadata(const void *shape, const void *const *arguments) { return enc_plain_existential(shape, 0); }

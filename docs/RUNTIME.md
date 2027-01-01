@@ -105,6 +105,13 @@ ones, so such apps cannot run on this phone.
   (`TraitObserver.m`), next to the Swift spellings.
   They are called only when one of the traits asked for changed: every sheet gets another `userInterfaceLevel` as it appears, and
   Microsoft Edge, which had asked for the size classes, closed its menu then (issue 105; `tests/mobile/TraitRegistration.m`).
+- `-registerForTraitChanges:withAction:` is a method on the same four classes and not a forwarded message. Fantastical exchanges it with its
+  own at launch (`class_getInstanceMethod`, `class_replaceMethod`). With no original, both selectors led to its replacement, which called
+  itself until the stack ran out.
+- `traitCollectionByReplacingNSIntegerValue:forTrait:` and `traitCollectionByReplacingCGFloatValue:forTrait:` return a copy with that trait
+  changed, and the receiver itself when iOS 16 cannot hold that trait (`TraitMutations.m`, `tests/mobile/TraitReplacement.m`). Forwarded, they
+  answered nil, and UIKit raises an exception when a color is resolved without a trait collection (Fantastical, in the first view it shows).
+  A mutation block that sets a system trait by its class reaches the collection in the same way.
 - The stand-in rule for weak imports is looser for Swift names: a Swift function's slot that is loaded directly
   (passed along or called through a pointer) is as safe to answer with zero as a stub-only one, because Swift code
   never tests an import for existence. C functions keep the stub-only rule. (Brave crashed calling `UIShape.inset(by:)`.)
@@ -812,6 +819,62 @@ In the patcher:
 - **Colors of an app's own style.** `Color(_: some ShapeStyle)` (iOS 17) made `.primary` of everything but a `Color`, from a time when the library had no `Color.Resolved`. Apps define their palette as styles
   that look at light and dark: Pickle was black on black (issues 171 and 214). `MobileColor.swift` asks the style now, and gives equal styles the same color.
 
+## What 0.6.11 adds, from the reports after 0.6.10
+
+- **iOS 16: a `UIHostingConfiguration` outside of a list** (`HostingContentSize.m`). Its view gives Auto Layout its size once; when the SwiftUI content changes later, iOS 17 has Auto Layout ask again and iOS 16 does not.
+  Duolingo's Start button measures the view around it, was 0 points wide when it was first asked, and stayed that way: a lesson could not be started (issue 336). The size is now compared after each layout and once more
+  a moment later. The class of these views is `UIHostingContentView`, which `HostingNudge.m` did not look for either: changes of an `@Observable` model reach them now.
+- **iOS 15: AVIF pictures** (`Avif15.m`, libavif and dav1d, built by `scripts/build_avif.sh`). iOS 15's ImageIO does not know the format, and YouTube's previews are made of it (issue 314). The picture is decoded and
+  handed on as a TIFF. `scripts/test_avif.sh` compares with Apple's decoder on the Mac, and runs on a phone too.
+- **`handlesGameControllerEvents`, `GCEventInteraction`** (iOS 18) for iOS 15 to 17 (Madeira, issue 343). Older versions always report a controller's events to the app, so the view is only passed on.
+- **Trait methods** that were only forwarded: `registerForTraitChanges:withAction:` and the ones that replace a trait (pull request 333 by guacforlife; Fantastical).
+- **From pull request 223 by boy00720:** `Observations.Iterator.next()`, `Spring.update` on iOS 17.0 to 17.3 (Apple's forgets the start value), taps through views that only measure something, and getters of
+  `UIUpdateInfo` and the tab bar.
+- **`writingDirection(strategy:)`** of iOS 26 now also for iOS 15 and 16.
+- **No `+initialize` while an app is loaded** (`add_missing` in `Traits.h`): `class_getInstanceMethod` starts a class when it does not find the method. In Alibaba that asked for the screen, which waited for another
+  thread, and that one waited for the loader: the app hung until iOS ended it (issue 351). The method lists are read instead (`tests/mobile/AddMissing.m`).
+- **SpringBoard:** opens apps that `encore-patch` signed also where AppSync Unified does not do it (commit from pull request 239 by shinanyan; issue 296). Only apps in its own list, by path.
+- **Not solved: an endless layout** on iOS 16 when a page is pushed (3x3, issue 45) or right at the start (Apartments). SwiftUI hands its environment to child controllers inside the `UITraitCollection`, and a
+  `NavigationStack` puts a counter into it that rises each time its root is made anew. `UIHostingView.updateEnvironment()` then writes an environment that is compared by its pointer only, so each pass starts the
+  next. Answering "nothing changed" for a difference in that counter alone does not end it, nor does a constant `dismiss`.
+
+## What 0.6.12 adds
+
+- **Icons and colors by resource** (`shims/resources/uikit_wrappers.swift`). `UIImage(resource:)` and `UIColor(resource:)` return the object they found. They used to make a
+  new one from its `cgImage` or `cgColor`, which dropped that an icon is a template and that a color has a dark version: ChatGPT's menu button in Dot was black in dark mode.
+  `scripts/test_resource_images.sh` checks both on a phone.
+- **ChatGPT: a blur behind Dot's header** (`TopEdgeBlur.m`). ChatGPT hides the bar's background in a chat with one other member, and asks for a soft `topEdgeEffect` only on
+  iOS 26. Older systems show nothing there, by its own choice; the blur is an addition of ours, between the list and the header. Without the app's list class it does nothing.
+- **`performPrimaryAction`** (`shims/common/PrimaryAction.h`) opens the menu of a control that shows one as its primary action. It only sent the control's event before, and ChatGPT's
+  row Settings > General > Start screen did nothing.
+- **UIKit representables and `@Observable`** (`ObservationRegistrar.swift`, `RepresentableTracking.swift`). SwiftUI does not run `updateUIView` again for an invalidated attribute, so a
+  representable never answered a refresh: four refreshes and then `encoreWindowChange`, which makes the content of the window anew, after changes that ChatGPT's side menu or text field
+  had read. What an update reads is left to `trackUpdate`, and what was read when the view was made repeats the update once. What a container reads while it makes its
+  children (`DynamicContainerInfo`) is not watched, as on newer versions. A refresh of a known graph gets one layout pass instead of
+  three; the registrar asks again for a reader that has not read. `scripts/test_representable_observed.sh`; `local/sixs/outside/count.m` counts layouts, refreshes and rebuilds in an app.
+- **`ContactAccessButton`** (iOS 18) with its style and caption, for iOS 15 to 17. It is empty, as Apple's is for an app that sees all contacts (Google Voice, issue 358).
+- `WidgetCenter.invalidateRelevance(ofKind:)`, `translationTask(source:target:action:)` and, on iOS 16, `NSUserActivity.appEntityIdentifier` (Parcel, issue 356).
+
+## What 0.6.10 adds, from the reports after 0.6.9
+
+- **iOS 15: `Dictionary.encode(to:)`** is given its key's `Hashable` table in x5, and the system's own function does not use it. Its only caller there leaves x5 as it was, so 0.6.9's replacement built the
+  dictionary's type with whatever was in it: ChatGPT ended right after signing in (issues 220, 301, 325). `CodingKeys15.c` looks the table up. `scripts/test_coding_keys.sh` counts how often it was missing.
+- **iOS 15.0 to 15.3: memory of tasks** is rounded up to 8 bytes there, since 15.4 to 16. The task of an `async let` lies in it, and `casp` on A12 and later needs a multiple of 16: SIGBUS, with the main
+  thread somewhere else each time and another thread in `runJobInEstablishedExecutorContext` (Claude on 15.0). `TaskMemory15.c` moves what the app asks for, and puts a filler before the task of each
+  `async let`. The library asks for that task's memory itself, so no phone with 15.4 or later can show the crash. `scripts/test_task_memory.sh` tests the rest.
+- **iOS 15: handlers of visible items** are called from two places in UIKit, and an app can set one without the setter (`VisibleItems15.h`; Gemini, issue 220).
+- **iOS 15: toolbars inside of an `AnyView`** are read after the view is made (pull request 309 by ifyz; Minis on 15.0). Content of the app's own is expanded if it has no dynamic properties. Pull request 307,
+  also by ifyz: keyboard reloads inside of a reload, taps beside a composer, sheets behind the keyboard, content types of item providers.
+- **Shaders: `llvm.abs`, `smin`, `smax`, `umin`, `umax`** (LLVM 12) become a comparison and a select (`lowerMinMax`). An A16's compiler does not know `llvm.abs.i32` (Leica LUX, issue 237), and an A11's makes
+  a shader with `llvm.umin.i32` that writes nothing (Gemini's background, issue 287, by GP1250409: seen on an iPhone X with a probe that draws).
+- **Programs that iOS ends at launch although they say they run here.** Linktree is for iOS 15.5 and names a C++ function of iOS 18 (issue 318). `programLacks` in `main.mm` reads the list of names of programs with
+  chained fixups, and such an app is patched like one for a newer iOS. What was found is kept in `programs.plist`.
+- **`UICollectionViewAppIntentsDataSource`** and its like (iOS 18.4) for iOS 16 and 17 (`IntentLists.swift`): a view controller of Outlook conforms to it (issue 323). iOS 15 had them from `inert_module.py`.
+- **iOS 17:** the traits of iOS 26 and 27 (`Traits17.*`; Outlook, issue 330), health requests that iOS refuses are repeated with the types it allows (`HealthTypes.m`; Grok Bot, issue 262), and
+  `writingDirection(strategy:)` (`TextDirection17.swift`; Pachat, issue 262).
+- **More notes in crash reports:** the reason of an Objective-C exception (`ExceptionNote.m`, iOS 15 and 16; iOS 17 has it by itself), and on iOS 15 the types of a forced cast that failed (`CastNote.c`).
+- **Not changed: predicates.** iOS 16 ends an app made with its SDK or a newer one when a predicate calls a method that is not on its list (issue 321). `_predicateSecurityAction` is called directly, not as a method,
+  so it cannot be replaced without a hook in Foundation's code.
 ## What our fork adds
 
 - **Offload App in the control app: the sandbox did not let it reach InstallCoordination.** `demoteAppToPlaceholderWithBundleID:...`
@@ -820,9 +883,9 @@ In the patcher:
   installcoordinationd. The request `offload` now goes to `encore-patch` like the other actions (`serve`, `offloadApp`); the daemon runs
   without a sandbox and carries `com.apple.private.InstallCoordination.allowed`, and on success drops the app's patch record and failure
   entry (as `forget` did). The control app waits for the answer in `result.plist` and shows `uninstall.failed` with the reason if it failed.
-- **Test packages now sit on the released 0.6.9 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
+- **Test packages now sit on the released 0.6.12 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
   and the control app, so fixes that live in the compatibility libraries (such as the iOS 15 conformance, layout and RootHide fixes of
-  0.6.9, and `InitialFlowLayout15.h` for CoolMarket, issue 266) reach the phone. Since upstream 0.6.9 enabled `ELCapExport` on iOS 15,
+  0.6.9, and `InitialFlowLayout15.h` for CoolMarket, issue 266, plus the AVIF, shader, representable and ChatGPT fixes of 0.6.10 to 0.6.12) reach the phone. Since upstream 0.6.9 enabled `ELCapExport` on iOS 15,
   "Export Patched IPA" is available there too and goes into `Documents/Encore-Lite/Patched` like on the other versions.
 - **A repeated "restore original then adapt again" loop on iOS 15 (our merge, fixed).** When the 0.6.8 merge was made to compile, `NSString *adapter`
   in `automaticPass` was declared inside the loop instead of beside `settings`, shadowing the outer variable: `if (!settings)` then only set the

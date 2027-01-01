@@ -16,6 +16,16 @@ int main(void) {
     CHECK("4Main3BoxC", "");
     struct { int32_t flags, text; } metatype = {2, 0}, plain = {0, 0};
     if (!enc_shape_is_metatype(&metatype, 1) || enc_shape_is_metatype(&plain, 1)) { printf("metatypes\n"); bad++; }
+    // The protocol itself, from "Self: P" behind "Value == x": a private protocol has no name that the runtime finds.
+    static struct { uint32_t flags; int32_t text; uint16_t counts[4], given[4]; struct { uint32_t flags; int32_t who, what; } required[2]; int32_t protocol[6]; char x[4], self[8]; } shape =
+        {.flags = 0x1900, .counts = {2, 2, 3, 0}, .given = {1, 0, 1, 0}, .required = {{.flags = 1}, {.flags = 0x80}}, .protocol = {0x10043}, .x = "x", .self = "qd__"};
+    shape.required[0].who = (int32_t)(shape.x - (char *)&shape.required[0].who);
+    shape.required[1].who = (int32_t)(shape.self - (char *)&shape.required[1].who);
+    shape.required[1].what = (int32_t)((char *)shape.protocol - (char *)&shape.required[1].what);
+    uintptr_t protocols[2] = {0}; size_t any = 0;
+    if (enc_shape_protocols(&shape, 1, protocols, 2, &any) != 1 || protocols[0] != (uintptr_t)shape.protocol || any != 1) { printf("requirements\n"); bad++; }
+    shape.protocol[0] = 0x43;                   // only for classes
+    if (enc_shape_protocols(&shape, 1, protocols, 2, &any) != 1 || any != 0) { printf("requirements of a class\n"); bad++; }
     printf(bad ? "FAILED %d\n" : "Names of protocols passed\n", bad);
     return bad != 0;
 }

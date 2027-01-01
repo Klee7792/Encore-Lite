@@ -52,6 +52,10 @@ The app does not open until step 2 has finished, about 20 to 60 seconds after th
 letting it crash. Apps that were restored, or could not be adapted, are not held back: `encore-patch` lists those in
 `/private/var/tmp/encore-launch.plist`. SpringBoard has to be restarted once after installing the package for this.
 
+SpringBoard also refuses to open an app whose signature iOS does not trust, and a patched app has one that was made on the phone. AppSync
+Unified has it trust every app. `EncoreLaunch` does so for the apps that `encore-patch` signed, which are in the same file, so those open
+even where that part of AppSync Unified does not work.
+
 ```
 encore-patch list                  what is installed, and its state
 encore-patch patch <bundle id>     adapt one app now
@@ -112,7 +116,8 @@ exception: an asynchronous function that was missing got a stand-in under anothe
 new library has it, as `Observations` of iOS 26 in 0.6.0, the app is patched again from the App Store's files (`gainsFromOriginals` in `main.mm`). An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
 
 A library that stays encrypted only stops an app that loads it at launch. One that is loaded when the app asks for it is left as it is, and what needs it
-does not work (`loadedAtLaunch` in `main.mm`, issue 154: one of ChatGPT's, on an iPhone 8).
+does not work (`loadedAtLaunch` in `main.mm`, issue 154: one of ChatGPT's, on an iPhone 8). The same goes for one that only an
+extension loads: Google's for sharing stopped the whole app (issue 350).
 
 On a rootless jailbreak the state folder is in root's home folder, and on some phones the control app is not let in there: it said "Looking for apps" and
 nothing else (issue 143). The lists are in `/var/jb/var/lib/encore-lite` as well since 0.5.6, and the app reads them there if it has to. Export Logs says what
@@ -230,7 +235,7 @@ the other, and these have to pass:
 - `tweak/tests/classic_fixups.py FOLDER`: programs in the older `LC_DYLD_INFO` format have the same pointers after the conversion, as Apple's
   `dyld_info` reads them.
 - `tweak/tests/relocate.py`: the paths of the libraries that are not in `/System` on rootful jailbreaks.
-- `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back.
+- `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back, and which ones it says are trusted.
 - `tweak/tests/system17.py`: whatever patched and exported apps take from the libraries for iOS 17.0 to 17.3 is in them.
 - `tweak/tests/parity_metallib.py`: every shader library, byte for byte, and that those marked iOS 16.7 until 0.5.5 come out right when they are done again.
 - `tweak/tests/parity_macho.py`: every binary of twelve apps, byte for byte before signing.

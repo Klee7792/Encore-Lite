@@ -22,6 +22,8 @@ BASE = LOCAL / 'base'
 BUNDLE = LOCAL / 'assets-local/Assets_Assets.bundle'
 OPUS = Path(os.environ.get('ENCORE_OPUS_PREFIX', '/opt/homebrew/opt/opus')).resolve()
 AUDIO_LINK = ['-Wl,-load_hidden,' + str(OPUS / 'lib/libopus.a'), '-framework', 'CoreMedia', '-framework', 'AVFoundation']
+AVIF = ROOT / 'build/avif/out/lib'      # scripts/build_avif.sh, for iOS 15
+AVIF_LINK = ['-Wl,-load_hidden,' + str(AVIF / n) for n in ('libavif.a', 'libdav1d.a')]
 OUTPUT = ROOT / 'build/encorecompat.dylib'
 
 # Keep link order identical between the legacy local build and the mobile build.
@@ -413,7 +415,7 @@ exports:
         extra_frameworks = ['-F', str(stubs['frameworks'])]
     if mobile:
         compat_symbols.check_system_names()
-    link_extra = [*AUDIO_LINK, '-licucore', '-lc++', '-I', work, '-DENCORE_WIDGET_BINDINGS'] + (['-DENCORE_IOS15'] if ios15 else []) if mobile else []
+    link_extra = [*AUDIO_LINK, *(AVIF_LINK if ios15 else ()), '-licucore', '-lc++', '-I', work, '-DENCORE_WIDGET_BINDINGS'] + (['-DENCORE_IOS15'] if ios15 else []) if mobile else []
     run(['clang', '-target', 'arm64-apple-macosx14.0', '-mcpu=apple-a9', '-isysroot', sdk, *extra_frameworks, '-F', frameworks,
          '-dynamiclib', '-install_name', install_name,
          '-Wl,-undefined,dynamic_lookup', '-Wl,-not_for_dyld_shared_cache', *reexports,

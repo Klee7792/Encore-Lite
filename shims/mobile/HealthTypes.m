@@ -186,12 +186,27 @@ static NSArray *savable(NSArray *objects) {
     return [objects filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return !objc_getAssociatedObject(object, &kStandInKey); }]];
 }
 
+// Which types may be shared or read is a list that grew as well: iOS 17.0 throws at a type that Grok Bot wants to share (issue 262). Only then each type
+// is asked for by itself, with the question that shows nothing to the user, and the app gets access to the others.
+static void (*gStatus)(id, SEL, id, id, id);
+static NSSet *permitted(id store, NSSet *types, BOOL share) {
+    if (![types isKindOfClass:NSSet.class]) return types;
+    return [types objectsPassingTest:^BOOL(id type, BOOL *stop) {
+        NSSet *one = [NSSet setWithObject:type];
+        @try { gStatus(store, @selector(getRequestStatusForAuthorizationToShareTypes:readTypes:completion:), share ? one : nil, share ? nil : one, ^(NSInteger status, NSError *error) {}); return YES; }
+        @catch (NSException *refused) { return NO; }
+    }];
+}
+
 static void hookStore(Class store) {
     {
         SEL s = @selector(requestAuthorizationToShareTypes:readTypes:completion:);
         __block void (*old)(id, SEL, id, id, id) = (void (*)(id, SEL, id, id, id))swap(store, s, ^(id self, NSSet *share, NSSet *read, void (^completion)(BOOL, NSError *)) {
             NSSet *sharing = without(share), *reading = without(read);
-            if (!sharing.count && !reading.count) answer(completion);        // HealthKit ends an app that asks for nothing
+            if (!sharing.count && !reading.count) { answer(completion); return; }        // HealthKit ends an app that asks for nothing
+            @try { old(self, s, sharing, reading, completion); return; } @catch (NSException *refused) { if (!gStatus) @throw; }
+            sharing = permitted(self, sharing, YES); reading = permitted(self, reading, NO);
+            if (!sharing.count && !reading.count) answer(completion);
             else old(self, s, sharing, reading, completion);
         });
     }
@@ -199,9 +214,14 @@ static void hookStore(Class store) {
         SEL s = @selector(getRequestStatusForAuthorizationToShareTypes:readTypes:completion:);
         __block void (*old)(id, SEL, id, id, id) = (void (*)(id, SEL, id, id, id))swap(store, s, ^(id self, NSSet *share, NSSet *read, void (^completion)(NSInteger, NSError *)) {
             NSSet *sharing = without(share), *reading = without(read);
-            if (sharing.count || reading.count) { old(self, s, sharing, reading, completion); return; }
+            if (sharing.count || reading.count) {
+                @try { old(self, s, sharing, reading, completion); return; } @catch (NSException *refused) {}
+                sharing = permitted(self, sharing, YES); reading = permitted(self, reading, NO);
+                if (sharing.count || reading.count) { old(self, s, sharing, reading, completion); return; }
+            }
             if (completion) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ completion(2 /* unnecessary */, nil); });
         });
+        gStatus = old;
     }
     {
         SEL s = @selector(authorizationStatusForType:);
