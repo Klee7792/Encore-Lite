@@ -25,7 +25,9 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
 ## What happens on iOS 16
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps
-   whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. `/private/var/tmp/encore-installer.off` turns it off.
+   whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. The switch in the control app turns it off. What is off has a file in
+   `/usr/share/encore-lite/settings` of the jailbreak ([Settings.h](../tweak/Settings.h)). Until 0.6.14 that was `/private/var/tmp/encore-installer.off`, which still works by hand, but
+   iOS empties that folder at each start, also after a userspace reboot: compatibility was on again.
    `appstored` keeps the updates it was offered and tells Apple they are installed, so Apple never takes one back. When the reported version has
    changed, the hook deletes the ones that wait from its database before the next list is asked for, which `EncoreStore` does when the App Store opens.
    Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The
@@ -35,8 +37,8 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    that iOS sends again after the payment sheet is composed anew and passes the same place (`hookRetry`, 0.6.3). The waiting
    updates are also deleted when an app is not patched any more, and by `encore-patch restore-all` when the package is removed, because nothing takes them back after that. `appstored` of iOS 15 and 16 works like this.
    iOS 17's has the same classes (read from 17.2.1), with two differences that were missed until 0.6.14: whether the newer kind of request is used, which cannot be split,
-   is asked of an object and kept, so the hook answers no for good; and the App Store asks for a new list through `LibraryService`. Before that all apps were asked for as
-   iOS 27.2 there, and turning the switch off did not take the updates back. If the classes are missing, the log says "the list of updates cannot be asked for in two parts".
+   is asked of an object and kept, so the hook answers no for good; and the App Store asks for a new list through `LibraryService`. Its AppleMediaServices sends requests through
+   methods with an `activity:` (`hookActivity`, 0.6.15); before that the mark of the second request was not looked at, and all apps were asked for as iOS 27.2 there. If the classes are missing, the log says "the list of updates cannot be asked for in two parts".
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
 2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
@@ -84,7 +86,7 @@ The control app does the same: tap an app in its list to patch it, to update its
 alone ("Don't Patch This App", for one that works on iOS 16 although it asks for a newer version). It leaves a file named after the app in
 `/private/var/tmp/encore-choices`, with `adapt`, `leave`, `discard` or `libraries` in it (or `clean`, `clear-logs`), and launchd starts
 `encore-patch auto`. That says what there is in `status.plist`, what it is doing in `working.plist` and how a request ended in `result.plist`,
-all in its state folder. While `.manual` is in the folder of requests, patched apps are only updated when that is asked for.
+all in its state folder. While `patches.manual` is in the folder of settings, patched apps are only updated when that is asked for.
 
 The log names, for each program, the functions that got a stand-in which returns zero (`stand-in:`) and what nothing provides (`nothing provides:`). The
 second kind is NULL in the app: when one ends at address 0, look there first. Strava's crash (issue 128) was in that list.

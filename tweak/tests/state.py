@@ -149,6 +149,13 @@ def asked(phone):
     (phone.choices / '.manual').write_text('')
     whole(phone, 'manual')
     quiet(phone, 'after manual')
+    setting = phone.root / 'usr/share/encore-lite/settings/patches.manual'          # where the control app writes it since 0.6.15
+    setting.parent.mkdir(parents=True, exist_ok=True)
+    setting.write_text('')
+    (phone.choices / '.manual').unlink()
+    quiet(phone, 'the same in the new place')
+    setting.unlink()
+    whole(phone, 'not manual any more')
 
 
 def later(phone):

@@ -7,7 +7,7 @@
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
 #import "../DecryptDayMode.h"
-#import "../PatchedApps.h"
+#import "../Settings.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
@@ -19,7 +19,6 @@
 #include <os/log.h>
 #include <unistd.h>
 
-static NSString *const kSpoofOff    = @"/private/var/tmp/encore-installer.off";
 
 // ---- installed apps ----
 
@@ -488,7 +487,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     }
     if (name) {
         const BOOL asked = !title && !cloud && !loading;            // its circle turns, there is no progress yet
-        const BOOL was = known.asked, mayPatch = access(kSpoofOff.fileSystemRepresentation, F_OK) || fromDecryptDay(name);
+        const BOOL was = known.asked, mayPatch = !ELStoreIsOff() || fromDecryptDay(name);
         if (asked || was) stateOf(self, YES).asked = asked;
         NSString *copy = nil;
         const Readiness ready = readiness(identifier, &copy);
@@ -536,7 +535,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
 static void reloadUpdates(void) {               // main thread
     static NSString *asking;
     NSString *const key = @"EncoreLiteCompatibility";
-    NSString *state = ELDecryptDayOn() ? @"newest" : access(kSpoofOff.fileSystemRepresentation, F_OK) == 0 ? @"off" : @"on";
+    NSString *state = ELDecryptDayOn() ? @"newest" : ELStoreIsOff() ? @"off" : @"on";
     NSString *now = [state stringByAppendingString:@" " ENCORE_VERSION];
     if (![state isEqual:@"off"] && ELPatchedApps().count) now = [now stringByAppendingFormat:@" %@", [ELPatchedApps() componentsJoinedByString:@" "]];
     if ([asking isEqual:now] || [[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
@@ -575,7 +574,7 @@ static void begin(void) {
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
         static int changes;                     // encore-patch began or finished with an app
         notify_register_dispatch("dev.px86.encore-lite.waiting", &changes, dispatch_get_main_queue(), ^(int token) { refresh(); });
-        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDayOn(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
+        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDayOn(), (int)ELStoreIsOff());
         refresh();                              // buttons that were laid out before
         reloadUpdates();
     }

@@ -20,7 +20,7 @@
 #import "../Localization.h"
 #import "../AppleApps.h"
 #import "../Capabilities.h"
-#import "../PatchedApps.h"
+#import "../Settings.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -2206,7 +2206,8 @@ static void clearLogs() {
 // While this file is there, an app that is patched already is only updated when that is asked for. The control app makes and removes
 // it, which starts a run.
 static NSString *const kManual = [kChoices stringByAppendingPathComponent:@".manual"];
-static bool manualUpdates() { struct stat st; return !lstat(kManual.fileSystemRepresentation, &st); }
+static NSString *const kManualSetting = [jailbreakPath(EL_SETTINGS) stringByAppendingPathComponent:EL_PATCHES_MANUAL];
+static bool manualUpdates() { struct stat st; return !lstat(kManualSetting.fileSystemRepresentation, &st) || !lstat(kManual.fileSystemRepresentation, &st); }
 static NSArray<NSString *> *requests() {
     NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:kChoices error:nil];
     return [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"NOT SELF BEGINSWITH '.'"]];         // .x: being written

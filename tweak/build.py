@@ -212,7 +212,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
     files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'],
                                                     KeepAlive={'SuccessfulExit': False}), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
-        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices'], StartInterval=1800,
+        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices', root + '/usr/share/encore-lite/settings'], StartInterval=1800,
         ProcessType='Interactive', EnablePressuredExit=False, StandardOutPath=root + '/var/log/encore-patch.log',
         StandardErrorPath=root + '/var/log/encore-patch.log',
         EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}), 0o644)
@@ -236,12 +236,12 @@ def archive(files):
 
 
 def package(architecture, files):
-    root, embeds = JAILBREAKS[architecture][1:3]
+    root, embeds, system = JAILBREAKS[architecture][1:]
     if embeds:
         firmware, systems, darwin = '15.0', 'iOS 15, iOS 16 or iOS 17.0 to 17.3', '21.*|22.*|23.[0-3].*'
     else:
         firmware, systems, darwin = '15.0', 'iOS 15 or iOS 16', '21.*|22.*'
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEM@', system).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():

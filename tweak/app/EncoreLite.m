@@ -1,6 +1,6 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
-//   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
+//   App Store compatibility   the switch EncoreInstaller asks (Settings.h): while it is off the phone reports its real iOS
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
@@ -14,7 +14,7 @@
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 #import "../DecryptDayMode.h"
 #import "../Capabilities.h"
-#import "../PatchedApps.h"
+#import "../Settings.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
@@ -33,7 +33,6 @@
 #include <objc/message.h>
 
 
-static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
 static NSString *const kExports = @"/private/var/tmp/encore-exports";       // exportApp in patcher/main.mm
 static NSString *const kCrashes = @"/private/var/mobile/Library/Logs/CrashReporter";
 static NSString *const kChoices = @"/private/var/tmp/encore-choices";       // read by serveRequests in patcher/main.mm
@@ -124,8 +123,7 @@ static void askForList(void) {
 
 // While this file exists encore-patch leaves patched apps as they are until asked (kManual there). It watches the folder, so a change
 // starts it.
-static NSString *manualFile(void) { return [kChoices stringByAppendingPathComponent:@".manual"]; }
-static BOOL updatesByItself(void) { return access(manualFile().fileSystemRepresentation, F_OK) != 0; }
+static BOOL updatesByItself(void) { return access(ELSettingFile(EL_PATCHES_MANUAL).fileSystemRepresentation, F_OK) && access(EL_PATCHES_MANUAL_OLDER, F_OK); }
 
 // Takes the requests that have ended out of `asked`, and says why the last of them failed. nil if none ended, "" without a failure.
 static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
@@ -185,8 +183,7 @@ static BOOL allowNetwork(void) {
 
 // ---- App Store compatibility ------------------------------------------------
 
-static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
-static BOOL reportsNewer(void) { return !there(kOffFile); }
+static BOOL reportsNewer(void) { return !ELStoreIsOff(); }
 static BOOL hasDecryptDay(void) { return EL_DECRYPT_DAY_AVAILABLE && ELCapabilityEnabled(ELCapStore); }
 static NSString *decryptDayName(void) { return ELDecryptDayOn() ? @"on" : @"off"; }       // for the logs
 static NSString *setDecryptDay(BOOL on) {
@@ -202,10 +199,12 @@ static NSString *setDecryptDay(BOOL on) {
     if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
     return nil;
 }
-// The switches are on without their file.
-static NSString *setSwitch(NSString *file, BOOL on) {
-    if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
-    int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+// The switches are on without their file, in either place. Where the folder cannot be written to, a switch is off until the phone restarts.
+static NSString *setSwitch(NSString *name, const char *older, BOOL on) {
+    const char *file = ELSettingFile(name).fileSystemRepresentation;
+    if (on) return (unlink(file) && errno != ENOENT) || (unlink(older) && errno != ENOENT) ? @(strerror(errno)) : nil;
+    int fd = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+    if (fd < 0) fd = open(older, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
     if (fd < 0) return @(strerror(errno));
     close(fd); return nil;
 }
@@ -1325,7 +1324,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)switched {
-    NSString *error = setSwitch(kOffFile, _switch.on);
+    NSString *error = setSwitch(EL_STORE_OFF, EL_STORE_OFF_OLDER, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [NewerVersions.shared forget];
     [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
@@ -1476,7 +1475,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)switchedHiding { [NSUserDefaults.standardUserDefaults setBool:!_hide.on forKey:kShowNative]; }
 - (void)switchedUpdates {
-    NSString *error = setSwitch(manualFile(), _updates.on);
+    NSString *error = setSwitch(EL_PATCHES_MANUAL, EL_PATCHES_MANUAL_OLDER, _updates.on);
     if (error) { [_updates setOn:updatesByItself() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self reload];
 }

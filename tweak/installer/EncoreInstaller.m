@@ -3,11 +3,11 @@
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store and TestFlight for their local compatibility checks.
-// Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+// Create /private/var/tmp/encore-installer.off to get the system's own behaviour back until the phone restarts (the control app's switch: Settings.h).
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
 #import "../Capabilities.h"
-#import "../PatchedApps.h"
+#import "../Settings.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -15,6 +15,7 @@
 #include <objc/runtime.h>
 #include <os/log.h>
 #include <sqlite3.h>
+#include <sys/sysctl.h>
 #include <sys/param.h>
 #include <unistd.h>
 
@@ -23,7 +24,7 @@
 // encrypted builds download natively instead of only through decrypt.day.
 static NSString *const kVersion = @"27.2", *const kBuild = @"24B156";
 
-static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
+static BOOL enabled(void) { return !ELStoreIsOff(); }
 
 // The spoof is on when compatibility is on, or when decrypt.day is on so the store offers the newer apps it provides. Since
 // iOS 26/27 apps are now decrypted on-device too, a single reported version (kVersion) covers every case: the store offers
@@ -191,6 +192,9 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
         NSString *identifier = identifierOf(body[@"salableAdamId"]);
         if (identifier && ![ELPatchedApps() containsObject:identifier]) {
             truth = YES;
+            NSMutableURLRequest *noted = [request mutableCopy];
+            [NSURLProtocol setProperty:@YES forKey:kTruth inRequest:noted];         // for the last step on iOS 17: hookActivity
+            request = noted;
             os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@ is here and not patched, asking for it as iOS %{public}@", identifier, sRealVersion);
         }
     }
@@ -219,6 +223,25 @@ static void hookRetry(Class session) {
     });
 }
 
+// iOS 17 sends a request another way: dataTaskPromiseWithRequest: and all others end in the first of these two, and none of them passes the methods that
+// iOS 15 and 16 use (read from AppleMediaServices of 17.2.1). The list for the apps that are not patched was asked for as the newer iOS there, because nobody
+// looked at its mark (0.6.14 and before). The headers can be made in between, so the iOS in them is set right at the end, when the body is signed already.
+static void hookActivity(Class session) {
+    {
+        SEL s = sel_registerName("dataTaskWithRequest:signpostID:activity:completionHandler:");
+        __block IMP old = NULL;
+        old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request, unsigned long long signpost, id activity, id handler) {
+            return ((id (*)(id, SEL, id, unsigned long long, id, id))old)(self, s, withStoreVersion(request), signpost, activity, handler);
+        });
+    }
+    SEL s = sel_registerName("_taskFromSession:request:activity:");
+    __block IMP old = NULL;
+    old = hook(object_getClass(session), sel_getName(s), ^id(id self, id from, NSURLRequest *request, id activity) {
+        if ([request isKindOfClass:NSURLRequest.class]) request = withStoreAgent(request, [NSURLProtocol propertyForKey:kTruth inRequest:request] != nil);
+        return ((id (*)(id, SEL, id, id, id))old)(self, s, from, request, activity);
+    });
+}
+
 // The version has to be the device's own (AMSDevice), not only what the purchase says: with pull request 134, which changed only the requests for
 // purchases and updates, the App Store refused every app for iOS 18 ("requires iOS 18.0 or later"; Strava, 28 December).
 static void hookStore(void) {
@@ -227,6 +250,10 @@ static void hookStore(void) {
     for (NSString *name in @[@"productVersion", @"buildVersion"]) {
         SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
         NSString *real = [objc_getClass("AMSDevice") respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(objc_getClass("AMSDevice"), s) : nil;
+        if (!real.length) {                     // without it nothing could be asked for as this iOS
+            char text[64] = {0}; size_t size = sizeof text - 1;
+            if (!sysctlbyname(build ? "kern.osversion" : "kern.osproductversion", text, &size, NULL, 0)) real = @(text);
+        }
         if (build) sRealBuild = [real copy]; else sRealVersion = [real copy];
         __block IMP old = NULL;
         old = hook(device, sel_getName(s), ^id(id self) {
@@ -249,6 +276,7 @@ static void hookStore(void) {
         });
     }
     hookRetry(session);
+    hookActivity(session);
     {   // It makes the task later, on a queue of its own, with the first of the two above.
         SEL s = sel_registerName("dataTaskPromiseWithRequest:");
         __block IMP old = NULL;
@@ -282,8 +310,8 @@ static int forgetUpdates(const char *path) {
     return forgotten;                   // -1: it is not the one with the updates
 }
 static void forgetOldUpdates(void) {
-    NSString *const key = @"EncoreLiteListVersion2", *const appsKey = @"EncoreLiteListApps", *now = storeVersion() ?: sRealVersion;
-    // "2": once for everybody with 0.6.14, because on iOS 17 all apps were asked for as the newer iOS until then.
+    NSString *const key = @"EncoreLiteListVersion3", *const appsKey = @"EncoreLiteListApps", *now = storeVersion() ?: sRealVersion;
+    // "3": once for everybody with 0.6.15, because on iOS 17 all apps were asked for as the newer iOS until then.
     @synchronized (key) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSArray *newer = storeVersion() ? ELPatchedApps() : @[], *before = [defaults arrayForKey:appsKey];      // no list: from 0.5.7, for all apps

@@ -17,9 +17,8 @@ START = r'''
 #include <os/log.h>
 #include <unistd.h>
 static BOOL off, fails, silent; static int asked; static void (^held)(id, NSError *);
-#define access(path, mode) (off ? 0 : -1)
+static BOOL ELStoreIsOff(void) { return off; }
 static int ELDecryptDayOn(void) { return 0; }
-static NSString *const kSpoofOff = @"/unused";
 static NSArray *patched;
 static NSArray<NSString *> *ELPatchedApps(void) { return patched; }
 @interface ASDUpdatesService : NSObject
@@ -66,7 +65,8 @@ int main(void) { @autoreleasepool {
 DAEMON = r'''
 #import "PatchedApps.h"
 #include <objc/runtime.h>
-#define objc_getClass(name) (objc_getClass)(strcmp(name, "LSApplicationRecord") ? name : "MadeUpRecord")      // the Mac has a real one
+// The Mac has real ones of these.
+#define objc_getClass(name) (objc_getClass)(!strcmp(name, "LSApplicationRecord") ? "MadeUpRecord" : !strcmp(name, "AMSDevice") ? "MadeUpDevice" : !strcmp(name, "AMSURLSession") ? "MadeUpSession" : name)
 static NSArray *sPatched;
 #define ELPatchedApps() sPatched
 #include "%s"
@@ -122,6 +122,72 @@ static BOOL modern(void) { return [[UpdatesManager new] _shouldUseModernUpdates]
 @end
 static BOOL modern(void) { return [(id)UpdatesManager.class _shouldUseModernUpdates]; }
 #endif
+// The phone, and what sends a request. `lateAgent`: the User-Agent is only put in when the request is prepared for sending.
+@interface MadeUpDevice : NSObject
+@end
+@implementation MadeUpDevice
++ (NSString *)productVersion { return @"17.2.1"; }
++ (NSString *)buildVersion { return @"21C66"; }
+@end
+static NSURLRequest *went; static BOOL lateAgent; static dispatch_queue_t elsewhere;
+@interface MadeUpSession : NSObject
+@end
+@implementation MadeUpSession
+#ifdef SEVENTEEN        // who calls whom is read from AppleMediaServices of 17.2.1
++ (id)_taskFromSession:(id)from request:(NSURLRequest *)request activity:(id)activity { went = request; return @"task"; }
+- (id)dataTaskWithRequest:(NSURLRequest *)request signpostID:(unsigned long long)signpost activity:(id)activity completionHandler:(id)handler {
+    NSMutableURLRequest *prepared = [request mutableCopy];
+    if (lateAgent) [prepared setValue:[NSString stringWithFormat:@"appstored/1.0 iOS/%@ model/iPhone15,2 build/%@", [MadeUpDevice productVersion], [MadeUpDevice buildVersion]] forHTTPHeaderField:@"User-Agent"];
+    return [self.class _taskFromSession:nil request:prepared activity:activity];
+}
+- (id)dataTaskWithRequest:(NSURLRequest *)request activity:(id)activity completionHandler:(id)handler { return [self dataTaskWithRequest:request signpostID:0 activity:activity completionHandler:handler]; }
+- (id)dataTaskWithRequest:(NSURLRequest *)request signpostID:(unsigned long long)signpost completionHandler:(id)handler { return [self dataTaskWithRequest:request signpostID:signpost activity:nil completionHandler:handler]; }
+- (id)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(id)handler { return [self dataTaskWithRequest:request activity:nil completionHandler:handler]; }
+- (id)dataTaskPromiseWithRequest:(NSURLRequest *)request activity:(id)activity { dispatch_sync(elsewhere, ^{ [self dataTaskWithRequest:request activity:activity completionHandler:nil]; }); return @"promise"; }
+- (id)dataTaskPromiseWithRequest:(NSURLRequest *)request { return [self dataTaskPromiseWithRequest:request activity:nil]; }
+#else
+- (id)dataTaskWithRequest:(NSURLRequest *)request signpostID:(unsigned long long)signpost completionHandler:(id)handler { went = request; return @"task"; }
+- (id)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(id)handler { return [self dataTaskWithRequest:request signpostID:0 completionHandler:handler]; }
+- (id)dataTaskPromiseWithRequest:(NSURLRequest *)request { dispatch_sync(elsewhere, ^{ [self dataTaskWithRequest:request completionHandler:nil]; }); return @"promise"; }
+#endif
+- (id)dataTaskWithRequest:(NSURLRequest *)request { return [self dataTaskWithRequest:request completionHandler:nil]; }
+@end
+static NSString *sentAs(NSMutableURLRequest *request, BOOL promise) {      // "iOS in the header iOS in the body"
+    MadeUpSession *session = [MadeUpSession new]; went = nil;
+    assert(promise ? [[session dataTaskPromiseWithRequest:request] isEqual:@"promise"] : [[session dataTaskWithRequest:request signpostID:3 completionHandler:nil] isEqual:@"task"]);
+    NSString *agent = [went valueForHTTPHeaderField:@"User-Agent"]; NSRange at = [agent rangeOfString:@"(?<=iOS/)[0-9.]+" options:NSRegularExpressionSearch];
+    assert(at.length && [agent containsString:[[agent substringWithRange:at] isEqual:@"27.2"] ? @"build/24B156" : @"build/21C66"]);
+    NSDictionary *body = went.HTTPBody ? [NSPropertyListSerialization propertyListWithData:went.HTTPBody options:0 format:NULL error:nil] : nil;
+    return [NSString stringWithFormat:@"%@ %@", [agent substringWithRange:at], body[@"osVersion"] ?: @"-"];
+}
+// The whole way of a request, from the method that is asked to the one that sends it.
+static void sending(void) {
+    elsewhere = dispatch_queue_create("elsewhere", NULL); sRealVersion = sRealBuild = nil; hookStore();
+    assert([sRealVersion isEqual:@"17.2.1"] && [sRealBuild isEqual:@"21C66"] && [[MadeUpDevice productVersion] isEqual:@"27.2"]);
+    names = @[@"com.example.a", @"com.example.b"]; sPatched = @[@"com.example.b"];
+#ifdef SEVENTEEN
+    for (lateAgent = NO; ; lateAgent = YES)
+#endif
+    {
+        NSMutableURLRequest *(^list)(void) = ^{
+            NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://su.itunes.apple.com/viewSoftwareUpdates"]];
+            if (!lateAgent) [r setValue:@"appstored/1.0 iOS/27.2 model/iPhone15,2 build/24B156" forHTTPHeaderField:@"User-Agent"];
+            return r;
+        };
+        assert([sentAs(list(), YES) isEqual:@"27.2 -"]);
+        sTruth = YES; NSString *others = sentAs(list(), YES); sTruth = NO;
+        assert([others isEqual:@"17.2.1 -"]);           // the list for the apps that are not patched
+        for (int promise = 0; promise < 2; promise++) for (int item = 1; item <= 3; item++) {
+            NSMutableURLRequest *buy = list(); buy.URL = [NSURL URLWithString:@"https://p1-buy.itunes.apple.com/buyProduct"]; buy.HTTPMethod = @"POST";
+            buy.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:@{@"salableAdamId": @(item), @"osVersion": @"?"} format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+            assert([sentAs(buy, promise) isEqual:item == 1 ? @"17.2.1 17.2.1" : @"27.2 27.2"]);          // the first is here and not patched
+        }
+#ifdef SEVENTEEN
+        if (lateAgent) break;
+#endif
+    }
+    sPatched = nil;
+}
 static UpdatesTask *asked(int count) {
     UpdatesTask *task = [UpdatesTask new]; NSMutableArray *apps = [NSMutableArray array];
     for (int i = 1; i <= count; i++) { UpdatableApp *app = [UpdatableApp new]; app.storeItemID = @(i); [apps addObject:app]; }
@@ -167,7 +233,7 @@ static void twoParts(void) {
 static int count(sqlite3 *db, const char *sql) { sqlite3_stmt *s; assert(!sqlite3_prepare_v2(db, sql, -1, &s, NULL)); assert(sqlite3_step(s) == SQLITE_ROW); int n = sqlite3_column_int(s, 0); sqlite3_finalize(s); return n; }
 static sqlite3 *make(NSString *path, const char *sql) { sqlite3 *db; assert(!sqlite3_open(path.UTF8String, &db) && !sqlite3_exec(db, sql, NULL, NULL, NULL)); return db; }
 int main(int argc, char **argv) { @autoreleasepool {
-    NSString *folder = [@(argv[1]) stringByAppendingPathComponent:@"Persistence"], *key = @"EncoreLiteListVersion2";
+    NSString *folder = [@(argv[1]) stringByAppendingPathComponent:@"Persistence"], *key = @"EncoreLiteListVersion3";
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     sqlite3 *other = make([folder stringByAppendingPathComponent:@"other.db"], "PRAGMA journal_mode=WAL; CREATE TABLE a (b)");
     const char *fill = "INSERT INTO app_updates VALUES ('waits', 0), ('waits too', 0), ('installed', 1), ('installing', 2)";
@@ -198,7 +264,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     sqlite3_close(db); [defaults setObject:@"17.2.1" forKey:key]; forgetOldUpdates();       // not found: tried again the next time
     assert([[defaults stringForKey:key] isEqual:@"17.2.1"]);
     [defaults removeObjectForKey:key]; [defaults removeObjectForKey:@"EncoreLiteListApps"]; sqlite3_close(other);
-    twoParts();
+    twoParts(); sending();
 } }
 '''
 

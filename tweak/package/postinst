@@ -4,6 +4,13 @@
 PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || [ "$1" = triggered ] || exit 0
 mkdir -p @ROOT@/var/log
+# The switches that are off (Settings.h). The control app writes them as mobile. Until 0.6.14 they were where iOS empties the folder at each start.
+settings=@ROOT@/usr/share/encore-lite/settings
+older=@SYSTEM@/private/var/tmp
+mkdir -p "$settings"
+[ ! -e "$older/encore-installer.off" ] || { : > "$settings/store.off"; rm -f "$older/encore-installer.off"; }
+[ ! -e "$older/encore-choices/.manual" ] || { : > "$settings/patches.manual"; rm -f "$older/encore-choices/.manual"; }
+chown -R 501:501 "$settings"
 # An app that failed three times is left alone. This version may do better.
 rm -f @STATE@/failures.plist @STATE@/network-allowed        # the second is of 0.5.3 and before
 # EncoreCellular is only for iOS 16; iOS 15 has no widget memory helper yet.
