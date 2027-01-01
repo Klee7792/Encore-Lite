@@ -91,7 +91,7 @@
 "newer.needs" = "%@ → %@, cần iOS %@";
 "newer.warning" = "Bạn đang dùng phiên bản %@.\nPhiên bản mới là %@ và cần iOS %@.\n\n1. Chạm Cập nhật trong App Store.\n2. Sau đó Encore Lite tự vá ứng dụng, mất một hai phút. Ứng dụng chưa mở được trước khi vá xong.\n\nKhông phải ứng dụng nào cũng chạy được sau khi vá. Phiên bản bạn đang có được ghi lại trong mục Phiên bản trước.";
 "others.header" = "Ứng dụng có thể vá";
-"others.footer" = "Các ứng dụng này chạy được mà không cần vá, còn phiên bản mới nhất cần iOS mới hơn. Chúng được giữ nguyên và App Store không cung cấp phiên bản đó cho đến khi bạn chọn ở đây.";
+"others.footer" = "Các ứng dụng này chưa được vá, còn phiên bản mới nhất cần iOS mới hơn. Chúng được giữ nguyên và App Store không cung cấp phiên bản đó cho đến khi bạn chọn ở đây.";
 "others.ask" = "Cập nhật và vá %@?";
 "others.yes" = "Cập nhật và vá";
 "others.undo" = "Giữ nguyên";

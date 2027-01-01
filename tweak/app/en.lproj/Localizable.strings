@@ -91,7 +91,7 @@
 "newer.needs" = "%@ → %@, needs iOS %@";
 "newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Encore Lite then patches it by itself, which takes a minute or two. It does not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
 "others.header" = "Apps You Can Patch";
-"others.footer" = "These run without a patch, and their latest version needs a newer iOS. They stay as they are, and the App Store does not offer that version, until you pick one here.";
+"others.footer" = "These are not patched, and their latest version needs a newer iOS. They stay as they are, and the App Store does not offer that version, until you pick one here.";
 "others.ask" = "Update and patch %@?";
 "others.yes" = "Update and Patch";
 "others.undo" = "Leave as It Is";

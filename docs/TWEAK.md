@@ -33,7 +33,7 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
    here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. A purchase
    that iOS sends again after the payment sheet is composed anew and passes the same place (`hookRetry`, 0.6.3). The waiting
-   updates are also deleted when an app is not patched any more. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
+   updates are also deleted when an app is not patched any more, and by `encore-patch restore-all` when the package is removed, because nothing takes them back after that. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
    "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 27.2 as before.
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
@@ -65,10 +65,13 @@ encore-patch restore <bundle id>   put the App Store files back and leave the ap
 Apps that were here already are not patched by themselves: those on the phone when a version with this list first runs (also after an update from
 0.5.7, or when the package was removed and installed again), and those installed later that run without a patch. `encore-patch` keeps them in
 `here.plist` in its state folder (`look` in `main.mm`). One leaves the list when it is patched by hand ("Patch", or "Patch Anyway"), or
-when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. A new app stays new until it is patched, so a patch
-that was cut off or failed is tried again.
+when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. That it was left alone ("Don't Patch This App") and the
+tries that failed are forgotten with it. A new app stays new until it is patched, so a patch that was cut off or failed is tried again.
 
-"Apps You Can Patch" in the control app's list of updates has those that run here and whose latest version needs a newer iOS. The daemon does not know
+"Apps You Can Patch" in the control app's list of updates has those that are not patched and whose latest version needs a newer iOS, up to the one the App Store
+is told. Whether an app runs here without a patch is noted by `encore-patch` (`runs` in `versions.plist`), with each look: the iOS that its Info.plist asks for is
+no answer, and can be another one for the same version. One that does not run here is patched from then on when it is picked. With App Store compatibility off
+there is no list. `tweak/tests/newer_list.py` runs the list itself with a made-up App Store. The daemon does not know
 of these versions, so the app looks all of them up in Apple's public list, in the App Store that each is from (`front` in `versions.plist`). Picking
 one asks for `want`: it is marked in `here.plist` and is in `patched.plist` from then on, so the App Store delivers the version for the newer iOS, and it
 is patched when it is there. `unwant` takes that back. If an unpatched app that was not picked is updated to a version for a newer iOS after all, by an update that was under way or on an iOS

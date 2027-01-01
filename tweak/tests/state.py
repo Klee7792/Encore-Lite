@@ -5,6 +5,7 @@ are started although nothing is new (issue 110). On RootHide such a run must not
 import os
 import plistlib
 import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -96,9 +97,9 @@ def itself(phone): link(phone, phone.state)
 
 def somewhere(phone):
     (phone.root / 'kept').mkdir()
-    (phone.root / 'kept/skip.plist').write_bytes(plistlib.dumps(['com.example.other']))
+    (phone.root / 'kept/skip.plist').write_bytes(plistlib.dumps(['com.example.a']))
     link(phone, phone.root / 'kept', aside=False)
-    assert plistlib.loads((phone.state / 'skip.plist').read_bytes()) == ['com.example.other']
+    assert plistlib.loads((phone.state / 'skip.plist').read_bytes()) == ['com.example.a']
 
 
 def a_file(phone):
@@ -469,6 +470,90 @@ def picked(phone):
     quiet(phone, 'after updates')
 
 
+def read(phone, name):
+    return plistlib.loads((phone.state / name).read_bytes())
+
+
+def forgotten(phone):
+    """An app that is deleted takes along that it was left alone and how often its patch failed: installed again it is new."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    newer(phone, 'Z', '15.0')
+    whole(phone, 'first')
+    newer(phone, 'A'); newer(phone, 'B')
+    whole(phone, 'new apps')                        # as far as it gets here: there is no helper that decrypts
+    (phone.choices / 'com.example.a').write_text('leave')
+    whole(phone, 'left alone')
+    assert read(phone, 'skip.plist') == ['com.example.a'] and 'com.example.b' in read(phone, 'failures.plist') and told(phone)[1] == ['b'], told(phone)
+    for name in 'AB': shutil.rmtree(phone.apps / (name + '-1'))
+    whole(phone, 'deleted')
+    assert read(phone, 'skip.plist') == [] and read(phone, 'failures.plist') == {}
+    tried = told(phone)[3]
+    for name in 'AB': newer(phone, name)
+    whole(phone, 'back')
+    states, patched, left, now = told(phone)
+    assert states == {'a': 'failed', 'b': 'failed'} and patched == ['a', 'b'] and now >= tried + 2, told(phone)
+
+
+def same_version(phone):
+    """The same version again, with what the App Store had left out for another iOS: what is noted about it has to follow."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    span = 'libswiftCompatibilitySpan.dylib'
+
+    def install(uuid, own):
+        path = phone.app(uuid, identifier='com.example.a', minimum='15.0', load='@rpath/' + span)
+        (path / 'Frameworks').mkdir()
+        if own: (path / 'Frameworks' / span).write_bytes(b'')
+        (path.parent / 'iTunesMetadata.plist').write_bytes(plistlib.dumps({'softwareVersionExternalIdentifier': 7, 'itemId': 5, 's': 143441}))
+
+    phone.app('Z', minimum='15.0')
+    # It says that it needs iOS 18 and was built for 15: it runs (Surest).
+    fits = phone.app('F', minimum='18.0')
+    install('ONE', False)
+    whole(phone, 'library left out')
+    note = read(phone, 'versions.plist')
+    assert note['com.example.a']['now']['minimum'] == '26.0' and note['com.example.a']['now']['runs'] is False, note
+    assert note['com.example.f']['now']['minimum'] == '18.0' and note['com.example.f']['now']['runs'] is True, note
+    shutil.rmtree(phone.apps / 'ONE')
+    whole(phone, 'deleted')
+    install('TWO', True)
+    whole(phone, 'with the library')
+    note = read(phone, 'versions.plist')['com.example.a']
+    assert note['now'] == {'version': '1', 'build': '1', 'minimum': '15.0', 'runs': True, 'store': '7'} and 'before' not in note, note
+    (phone.apps / 'TWO/iTunesMetadata.plist').unlink()
+    phone.app('Y', minimum='15.0')
+    whole(phone, 'without what iOS noted')
+    assert read(phone, 'versions.plist')['com.example.a'] == note
+    quiet(phone, 'after the same version')
+    assert fits.exists()
+
+
+def removed(phone):
+    """Removing the package takes the updates back that the App Store was given because of it, while its daemon has the list open."""
+    phone.app('A')
+    whole(phone, 'first')
+    folder = phone.root / 'private/var/containers/Data/System/0123/Documents/Persistence'
+    folder.mkdir(parents=True)
+    (phone.root / 'private/var/containers/Data/System/4567/Documents').mkdir(parents=True)
+    daemon = sqlite3.connect(folder / 'storeSystem.db', isolation_level=None)
+    daemon.execute('PRAGMA journal_mode=WAL')
+    for table in ('app_updates', 'mapi_app_update'):
+        daemon.execute('CREATE TABLE %s (bundle_id TEXT, update_state INTEGER NOT NULL DEFAULT 0)' % table)
+        daemon.executemany('INSERT INTO %s VALUES (?, ?)' % table, [('waits', 0), ('waits too', 0), ('installed', 1), ('installing', 2)])
+
+    def remove():
+        return subprocess.run([phone.tool, 'restore-all'], env={**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': phone.system}, capture_output=True, text=True)
+
+    r = remove()
+    assert not r.returncode and 'forgets 4 waiting updates' in r.stdout + r.stderr, r
+    for table in ('app_updates', 'mapi_app_update'):
+        assert daemon.execute('SELECT bundle_id FROM %s ORDER BY update_state' % table).fetchall() == [('installed',), ('installing',)]
+    daemon.close()
+    r = remove()                                    # and when the daemon does not run
+    assert not r.returncode and 'forgets 0 waiting updates' in r.stdout + r.stderr, r
+    (folder / 'storeSystem.db').write_text('this is no database' * 100)     # the apps are put back all the same
+    assert not remove().returncode
+
+
 def upgraded(phone):
     """From a version without the list: patched apps go on being patched, the first patch that the update cut off is tried again, all else stays."""
     phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
@@ -505,7 +590,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, programs, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, picked, forgotten, same_version, removed, upgraded, shared, stopped, anyway, libraries, programs, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, forgotten, same_version, removed, upgraded, nowhere, late, arrival, anyway, stopped)]
     cases += [(c, '15.6') for c in (isolated, allApps, exportFails)]
 
     def one(case):
