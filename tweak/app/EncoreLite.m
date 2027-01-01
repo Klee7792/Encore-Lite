@@ -123,7 +123,7 @@ static void askForList(void) {
 
 // While this file exists encore-patch leaves patched apps as they are until asked (kManual there). It watches the folder, so a change
 // starts it.
-static BOOL updatesByItself(void) { return access(ELSettingFile(EL_PATCHES_MANUAL).fileSystemRepresentation, F_OK) && access(EL_PATCHES_MANUAL_OLDER, F_OK); }
+static BOOL updatesByItself(void) { return !ELIsOff(ELSettingFile(EL_PATCHES_MANUAL), EL_PATCHES_MANUAL_OLDER, EL_PATCHES_AUTO_ASKED); }
 
 // Takes the requests that have ended out of `asked`, and says why the last of them failed. nil if none ended, "" without a failure.
 static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
@@ -199,14 +199,21 @@ static NSString *setDecryptDay(BOOL on) {
     if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
     return nil;
 }
-// The switches are on without their file, in either place. Where the folder cannot be written to, a switch is off until the phone restarts.
-static NSString *setSwitch(NSString *name, const char *older, BOOL on) {
-    const char *file = ELSettingFile(name).fileSystemRepresentation;
-    if (on) return (unlink(file) && errno != ENOENT) || (unlink(older) && errno != ENOENT) ? @(strerror(errno)) : nil;
-    int fd = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
-    if (fd < 0) fd = open(older, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+// The switches are on without their file, in either place. Where the sandbox refuses the folder that lasts, the wish is left in /private/var/tmp (Settings.h).
+static NSString *setSwitch(NSString *name, const char *older, const char *asked, BOOL on) {
+    const char *file = ELSettingFile(name).fileSystemRepresentation; int fd = -1;
+    mkdir(kChoices.fileSystemRepresentation, 0777);         // two of them are in there
+    if (on) {
+        BOOL there = unlink(file) && errno != ENOENT; there |= unlink(older) && errno != ENOENT;
+        if (!there) { unlink(asked); askForList(); return nil; }
+        fd = open(asked, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+    } else {
+        if (unlink(asked) && errno != ENOENT) return @(strerror(errno));
+        fd = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+        if (fd < 0) fd = open(older, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+    }
     if (fd < 0) return @(strerror(errno));
-    close(fd); return nil;
+    close(fd); askForList(); return nil;            // encore-patch starts, and makes it last
 }
 
 // ---- zip writer -------------------------------------------------------------
@@ -1324,7 +1331,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)switched {
-    NSString *error = setSwitch(EL_STORE_OFF, EL_STORE_OFF_OLDER, _switch.on);
+    NSString *error = setSwitch(EL_STORE_OFF, EL_STORE_OFF_OLDER, EL_STORE_ON_ASKED, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [NewerVersions.shared forget];
     [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
@@ -1475,7 +1482,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)switchedHiding { [NSUserDefaults.standardUserDefaults setBool:!_hide.on forKey:kShowNative]; }
 - (void)switchedUpdates {
-    NSString *error = setSwitch(EL_PATCHES_MANUAL, EL_PATCHES_MANUAL_OLDER, _updates.on);
+    NSString *error = setSwitch(EL_PATCHES_MANUAL, EL_PATCHES_MANUAL_OLDER, EL_PATCHES_AUTO_ASKED, _updates.on);
     if (error) { [_updates setOn:updatesByItself() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self reload];
 }

@@ -149,11 +149,8 @@ def asked(phone):
     (phone.choices / '.manual').write_text('')
     whole(phone, 'manual')
     quiet(phone, 'after manual')
-    setting = phone.root / 'usr/share/encore-lite/settings/patches.manual'          # where the control app writes it since 0.6.15
-    setting.parent.mkdir(parents=True, exist_ok=True)
-    setting.write_text('')
-    (phone.choices / '.manual').unlink()
-    quiet(phone, 'the same in the new place')
+    setting = phone.root / 'usr/share/encore-lite/settings/patches.manual'          # where it lasts
+    assert setting.exists() and not (phone.choices / '.manual').exists()
     setting.unlink()
     whole(phone, 'not manual any more')
 
@@ -534,6 +531,31 @@ def same_version(phone):
     assert fits.exists()
 
 
+def switches(phone):
+    """What the control app could only ask for in /private/var/tmp goes to where a restart leaves it, whether that turns something off or on again."""
+    root = phone.root / 'var/jb' if phone.tool != TOOL else phone.root
+    settings, tmp = root / 'usr/share/encore-lite/settings', phone.root / 'private/var/tmp'
+    phone.app('A')
+    whole(phone, 'first')
+    for setting, older, asked in (('store.off', 'encore-installer.off', 'encore-installer.on'), ('patches.manual', 'encore-choices/.manual', 'encore-choices/.automatic')):
+        (tmp / older).write_text('')
+        whole(phone, 'off')
+        assert (settings / setting).exists() and not (tmp / older).exists(), setting
+        quiet(phone, 'after off')
+        for both in (False, True):
+            (settings / setting).write_text('')
+            if both: (tmp / older).write_text('')
+            (tmp / asked).write_text('')
+            whole(phone, 'on')
+            assert not any(p.exists() for p in (settings / setting, tmp / older, tmp / asked)), setting
+            quiet(phone, 'after on')
+
+
+def switchesRootless(phone):
+    phone.rootless()
+    switches(phone)
+
+
 def removed(phone):
     """Removing the package takes the updates back that the App Store was given because of it, while its daemon has the list open."""
     phone.app('A')
@@ -597,7 +619,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (already, picked, forgotten, same_version, removed, upgraded, shared, stopped, anyway, libraries, programs, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, forgotten, same_version, removed, upgraded, nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, picked, forgotten, same_version, switches, switchesRootless, removed, upgraded, shared, stopped, anyway, libraries, programs, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, forgotten, same_version, switchesRootless, removed, upgraded, nowhere, late, arrival, anyway, stopped)]
     cases += [(c, '15.6') for c in (isolated, allApps, exportFails)]
 
     def one(case):

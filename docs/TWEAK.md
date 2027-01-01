@@ -28,6 +28,8 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. The switch in the control app turns it off. What is off has a file in
    `/usr/share/encore-lite/settings` of the jailbreak ([Settings.h](../tweak/Settings.h)). Until 0.6.14 that was `/private/var/tmp/encore-installer.off`, which still works by hand, but
    iOS empties that folder at each start, also after a userspace reboot: compatibility was on again.
+   Under Dopamine the sandbox of the control app refuses the new folder. What it wants is then left in the older one (`encore-installer.off` or `.on`), which
+   counts at once, and `encore-patch` takes it over (`settleSwitches`).
    `appstored` keeps the updates it was offered and tells Apple they are installed, so Apple never takes one back. When the reported version has
    changed, the hook deletes the ones that wait from its database before the next list is asked for, which `EncoreStore` does when the App Store opens.
    Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The

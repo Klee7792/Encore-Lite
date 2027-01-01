@@ -54,9 +54,41 @@ def read(folder):
     assert subprocess.run([program]).returncode == 1
 
 
+def refused(folder):
+    """The control app where the sandbox does not let it write to the folder (Dopamine): every switch works at once all the same. And encore-patch makes it last."""
+    app = (TWEAK / 'app/EncoreLite.m').read_text()
+    function = re.search(r'^static NSString \*setSwitch\(.*?^}\n', app, re.M | re.S)[0]
+    tmp = Path(folder, 'private/var/tmp')
+    (tmp / 'encore-choices').mkdir(parents=True)
+    header = (TWEAK / 'Settings.h').read_text().replace('"/private/var/tmp/', '"%s/' % tmp).replace('#import "PatchedApps.h"', '#import "%s"' % (TWEAK / 'PatchedApps.h'))
+    Path(folder, 'Here.h').write_text(header)
+    code = Path(folder, 'switch.m')
+    code.write_text('#import "Here.h"\n#include <fcntl.h>\n#include <sys/stat.h>\nstatic NSString *const kChoices = @"%s/encore-choices"; static void askForList(void) {}\n%s'
+                    'int main(int n, char **v) { if (n > 1) { NSString *e = setSwitch(EL_STORE_OFF, EL_STORE_OFF_OLDER, EL_STORE_ON_ASKED, atoi(v[1])); if (e) { puts(e.UTF8String); return 9; } }'
+                    ' return ELStoreIsOff(); }\n' % (tmp, function))
+    program = Path(folder, 'usr/lib/switch')
+    program.parent.mkdir(parents=True)
+    subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Werror', '-Wno-unused-function', '-framework', 'Foundation', code, '-o', program], check=True)
+    settings = Path(folder, 'usr/share/encore-lite/settings')
+    settings.mkdir(parents=True)
+    run = lambda *on: subprocess.run([program, *on], capture_output=True, text=True)
+    for writable in (True, False):
+        for before in ((), (settings / 'store.off',), (tmp / 'encore-installer.off',), (settings / 'store.off', tmp / 'encore-installer.off')):
+            settings.chmod(0o755)
+            for p in [*settings.iterdir(), *(p for p in tmp.iterdir() if p.is_file())]: p.unlink()
+            for p in before: p.write_text('')
+            if not writable: settings.chmod(0o555)
+            assert run().returncode == bool(before)
+            for on in (1, 0, 1, 1, 0, 0, 1):
+                result = run(str(on))
+                assert result.returncode == (not on) and run().returncode == (not on), (writable, before, on, result)
+    settings.chmod(0o755)
+
+
 def main():
     moved(''); moved('/rootfs'); names()
     with tempfile.TemporaryDirectory() as folder: read(os.path.realpath(folder))
+    with tempfile.TemporaryDirectory() as folder: refused(os.path.realpath(folder))
     print('The switches outlast a restart')
 
 

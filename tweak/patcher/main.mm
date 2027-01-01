@@ -2156,7 +2156,33 @@ static void clearLogs() {
 // it, which starts a run.
 static NSString *const kManual = [kChoices stringByAppendingPathComponent:@".manual"];
 static NSString *const kManualSetting = [jailbreakPath(EL_SETTINGS) stringByAppendingPathComponent:EL_PATCHES_MANUAL];
-static bool manualUpdates() { struct stat st; return !lstat(kManualSetting.fileSystemRepresentation, &st) || !lstat(kManual.fileSystemRepresentation, &st); }
+static bool manualUpdates() {
+    struct stat st; if (!lstat(onPhone(@EL_PATCHES_AUTO_ASKED).fileSystemRepresentation, &st)) return false;
+    return !lstat(kManualSetting.fileSystemRepresentation, &st) || !lstat(kManual.fileSystemRepresentation, &st);
+}
+// What the control app could only ask for in /private/var/tmp, which iOS empties when it starts, goes to where it lasts (Settings.h). Anyone may write there, but
+// all that can be said is on or off. True if something was taken over, or with `only`, if there is something to take over.
+static bool settleSwitches(bool only = false) {
+    const struct { NSString *setting; const char *older, *asked; } switches[] = {
+        {EL_STORE_OFF, EL_STORE_OFF_OLDER, EL_STORE_ON_ASKED}, {EL_PATCHES_MANUAL, EL_PATCHES_MANUAL_OLDER, EL_PATCHES_AUTO_ASKED}};
+    bool any = false; struct stat st; NSString *folder = jailbreakPath(EL_SETTINGS);
+    for (auto &one : switches) {
+        const std::string file = [folder stringByAppendingPathComponent:one.setting].fileSystemRepresentation;
+        const std::string older = onPhone(@(one.older)).fileSystemRepresentation, asked = onPhone(@(one.asked)).fileSystemRepresentation;
+        const bool on = !lstat(asked.c_str(), &st), off = !on && !lstat(older.c_str(), &st);
+        if (!on && !off) continue;
+        if (only) { any = true; continue; }
+        if (on) {           // the wish goes last: until then it is what counts
+            if ((!unlink(file.c_str()) || errno == ENOENT) && (!unlink(older.c_str()) || errno == ENOENT)) any |= !unlink(asked.c_str());
+        } else {
+            mkdir(folder.fileSystemRepresentation, 0755); (void)chown(folder.fileSystemRepresentation, 501, 501);
+            const int fd = open(file.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+            if (fd < 0) continue;
+            (void)fchown(fd, 501, 501); close(fd); any |= !unlink(older.c_str());
+        }
+    }
+    return any;
+}
 static NSArray<NSString *> *requests() {
     NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:kChoices error:nil];
     return [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"NOT SELF BEGINSWITH '.'"]];         // .x: being written
@@ -2537,7 +2563,7 @@ static bool nothingNew() {
     struct stat st; time_t began = 0; std::string line;
     // Without a list the control app is waiting for one, and without the folder of requests it cannot ask.
     if (kShared && access([kShared stringByAppendingPathComponent:@"status.plist"].fileSystemRepresentation, F_OK)) return false;
-    if (access(statePath(@"status.plist").fileSystemRepresentation, F_OK) || lstat(kChoices.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || requests().count) return false;
+    if (access(statePath(@"status.plist").fileSystemRepresentation, F_OK) || lstat(kChoices.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || requests().count || settleSwitches(true)) return false;
     std::ifstream in(statePath(@"seen").fileSystemRepresentation);
     if (!in || !std::getline(in, line) || !(began = (time_t)atoll(line.c_str()))) return false;
     const time_t age = time(nullptr) - began;
@@ -2560,6 +2586,7 @@ static int automatic() {
     unlink(statePath(@"seen").fileSystemRepresentation);
     for (int fd : {1, 2}) if (int flags = fcntl(fd, F_GETFL); flags >= 0) (void)fcntl(fd, F_SETFL, flags | O_APPEND);
     if (!ownChoices()) say(@"%@ cannot be used: %s", kChoices, strerror(errno));      // launchd watches it, the control app writes there
+    settleSwitches();
     look();
     // At once, so that nobody opens an app before the first pass looks at it: after an installation of the package there is no list.
     publishNow();
@@ -2568,7 +2595,7 @@ static int automatic() {
         struct timespec seen; bool manual, arriving; const Folders folders = kSystem->arriveLate ? appFolders(arriving) : Folders();
         { NewApps watcher; do { seen = appsChanged(); manual = manualUpdates(); state = installedState(); } while (automaticPass()); }
         const struct timespec now = appsChanged();
-        if (requests().count || manual != manualUpdates() || now.tv_sec != seen.tv_sec || now.tv_nsec != seen.tv_nsec) continue;
+        if (settleSwitches() || requests().count || manual != manualUpdates() || now.tv_sec != seen.tv_sec || now.tv_nsec != seen.tv_nsec) continue;
         if (kSystem->arriveLate && moreArrives(folders)) continue;
         noteSeen(began, state);             // as it was before the last pass: what changed since is looked at by the run that is started for it
         return 0;
