@@ -10,12 +10,20 @@ extension View {
 
   @_silgen_name("$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___Sbyqd___qd__tctSQRd__lF")
   public func encore_onChangeTwo<V: Equatable>(of value: V, initial: Bool, _ action: @escaping (V, V) -> Void) -> some View {
-    modifier(EncoreChange(value: value, initial: initial, action: action))
+    var change = EncoreChange(value: value, initial: initial, action: action)
+    #if ENCORE_MOBILE && !ENCORE_IOS15
+    change.replacement = StorageClient.current?.grid(self, observing: V.self)
+    #endif
+    return modifier(change)
   }
 
   @_silgen_name("$s7SwiftUI4ViewPAAE8onChange2of7initial_Qrqd___SbyyctSQRd__lF")
   public func encore_onChangeZero<V: Equatable>(of value: V, initial: Bool, _ action: @escaping () -> Void) -> some View {
-    modifier(EncoreChange(value: value, initial: initial, action: { _,_ in action() }))
+    var change = EncoreChange(value: value, initial: initial, action: { _,_ in action() })
+    #if ENCORE_MOBILE && !ENCORE_IOS15
+    change.replacement = StorageClient.current?.preview(self)
+    #endif
+    return modifier(change)
   }
 
   @available(iOS 17.0, *)
@@ -209,6 +217,9 @@ extension Environment where Value: AnyObject & Observable {
 }
 
 private struct EncoreChange<Value: Equatable>: ViewModifier {
+  #if ENCORE_MOBILE && !ENCORE_IOS15
+  var replacement: AnyView?
+  #endif
   // iOS 16 may run the callback captured by the previous render. The iOS
   // 17 overloads run the new render's action, including its fresh captures.
   // Pass it along with the value without making closure identity a change.
@@ -237,8 +248,8 @@ private struct EncoreChange<Value: Equatable>: ViewModifier {
     history = SwiftUI.State(initialValue: History(value))
   }
 
-  func body(content: Content) -> some View {
-    let changed = content.onAppear {
+  private func observing<Source: View>(_ content: Source) -> some View {
+    content.onAppear {
       history.wrappedValue.value = value
       if initial { action(value, value) }
     }.onChange(of: Delivery(value: value, action: action)) { change in
@@ -246,9 +257,16 @@ private struct EncoreChange<Value: Equatable>: ViewModifier {
       history.wrappedValue.value = change.value
       if oldValue != change.value { change.action(oldValue, change.value) }
     }
-    #if ENCORE_MOBILE
-    changed
+  }
+
+  func body(content: Content) -> some View {
+    #if ENCORE_MOBILE && !ENCORE_IOS15
+    if let replacement { observing(replacement) }
+    else { observing(content) }
+    #elseif ENCORE_MOBILE
+    observing(content)
     #else
+    let changed = observing(content)
     if String(describing: Value.self) == "ConversationFollowupShelfHostSyncState" {
         changed.modifier(ComposerPlacement())
     } else {
