@@ -261,8 +261,39 @@ public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
     public static var low: ToolbarItemVisibilityPriority { ToolbarItemVisibilityPriority(number: 2) }
 }
 
+// An item that wants no glass under it has this view behind it, and shims/controls27/G16Bars.m leaves it out. The content of an item is private: one that is made
+// differently stays as it is, and has glass.
+@objc(EncoreNoBarGlass) private final class NoBarGlass: UIView {}
+private struct NoBarGlassMark: UIViewRepresentable {
+    func makeUIView(context: Context) -> NoBarGlass { let view = NoBarGlass(); view.isUserInteractionEnabled = false; return view }
+    func updateUIView(_ view: NoBarGlass, context: Context) {}
+}
+private protocol EncoreBarItem { @MainActor var bare: ToolbarItem<(), AnyView>? { get } }
+extension ToolbarItem: EncoreBarItem where ID == () {
+    @MainActor fileprivate var bare: ToolbarItem<(), AnyView>? {
+        var placement: ToolbarItemPlacement?, content: Content?
+        func look(_ value: Any, _ depth: Int) {
+            for child in Mirror(reflecting: value).children {
+                if placement == nil, let found = child.value as? ToolbarItemPlacement { placement = found }
+                else if content == nil, let found = child.value as? Content { content = found }
+                else if depth > 0 { look(child.value, depth - 1) }
+            }
+        }
+        look(self, 2)
+        guard let placement, let content else { return nil }
+        return ToolbarItem<(), AnyView>(placement: placement) { AnyView(content.background(NoBarGlassMark())) }
+    }
+}
+public struct EncoreBareToolbarContent<Base: ToolbarContent>: ToolbarContent {
+    let base: Base, hidden: Bool
+    @ToolbarContentBuilder public var body: some ToolbarContent {
+        if hidden, let item = (base as? any EncoreBarItem)?.bare { item } else { base }
+    }
+}
 extension ToolbarContent {
-    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
+    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
+        EncoreBareToolbarContent(base: self, hidden: visibility == .hidden)
+    }
     nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent { self }
     nonisolated public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { self }
 }

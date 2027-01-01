@@ -48,5 +48,24 @@ def main():
     return 1 if wrong else 0
 
 
+def controls():
+    """shims/controls27: nothing in it may take iOS 16 for granted (the library for iOS 15 is compiled as if for 16), or be newer than iOS 15 without a question."""
+    folder = ROOT / 'shims/controls27'
+    for path in sorted(folder.glob('*.m')):
+        assert '@available(iOS 16' not in path.read_text(), path.name + ': use G16Since(16)'
+    sdk = subprocess.run(['xcrun', '-sdk', 'iphoneos', '--show-sdk-path'], capture_output=True, text=True)
+    if sdk.returncode: return print('Controls: no SDK of iOS, not compiled')
+    wrong = []
+    for path in sorted(folder.glob('*.m')):
+        # A question the compiler knows, in place of ours.
+        text = path.read_text().replace('G16Since(16)', '@available(iOS 16, *)')
+        out = subprocess.run(['xcrun', '-sdk', 'iphoneos', 'clang', '-target', 'arm64-apple-ios15.0', '-fobjc-arc', '-fsyntax-only', '-Wno-everything', '-Wunguarded-availability',
+                              '-Wunguarded-availability-new', '-I', folder, '-x', 'objective-c', '-'], input=text, capture_output=True, text=True, cwd=folder).stderr
+        wrong += [path.name + ': ' + l.split(': ', 1)[1] for l in out.splitlines() if ' error: ' in l or ' warning: ' in l]
+    for line in wrong: print('   ', line)
+    print('Controls: %d files, %d newer than iOS 15 without a question' % (len(list(folder.glob('*.m'))), len(wrong)))
+    return len(wrong)
+
+
 if __name__ == '__main__':
-    raise SystemExit(main())
+    raise SystemExit(main() or (1 if controls() else 0))

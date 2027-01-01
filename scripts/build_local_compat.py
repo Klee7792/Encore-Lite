@@ -320,9 +320,10 @@ def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
         objects.extend(swiftdata.result())
         objects.extend(sorted((SHIMS / 'mobile').glob('*.c')))
         objects.append(SHIMS / 'modern/runtime/Availability.c')   # `#available` for widget extensions (rewrite_app.py)
-        for source in sorted((SHIMS / 'mobile').glob('*.m')):
+        for source in [*sorted((SHIMS / 'mobile').glob('*.m')), *sorted((SHIMS / 'controls27').glob('*.m'))]:
             obj = work / (source.stem + '.o')
-            run(['clang', *catalyst, '-isysroot', sdk, '-mcpu=apple-a9', '-fobjc-arc', '-fblocks',
+            own = ['-fvisibility=hidden'] if source.parent.name == 'controls27' else []
+            run(['clang', *catalyst, '-isysroot', sdk, '-mcpu=apple-a9', '-fobjc-arc', '-fblocks', *own,
                  '-I', OPUS / 'include', '-O2', '-Wno-deprecated-declarations', '-c', source, '-o', obj])
             target_platform(obj)
             objects.append(obj)

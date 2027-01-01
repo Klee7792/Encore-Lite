@@ -189,6 +189,8 @@ CSOURCES = ['mobile/GlassView.m', 'mobile/GlassEffects.m', 'mobile/LocalAuthPoli
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
             'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/frameworks/GameControllerInteraction.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/SystemPhases17.c', '../tweak/ios17/compat/Encore17.c']
+CONTROLS = ['controls27/' + p.name for p in sorted((SHIMS / 'controls27').glob('*.m'))]      # the bars and controls of iOS 27
+CSOURCES += CONTROLS
 if NEWER:
     CSOURCES = [s for s in CSOURCES if Path(s).name not in ('WebCallback.m', 'Finance17.c')]
     CLANG += ['-DENCORE_HAS_17_4']
@@ -199,6 +201,7 @@ ALWAYS = ['TypeNames17', 'mobile/GlassView.m', 'mobile/GlassEffects.m', '../twea
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
+ALWAYS += CONTROLS
 if NEWER: ALWAYS.remove('../tweak/ios17/compat/WebCallback.m')
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
 FORCED = ['_swift_getAssociatedTypeWitness', '_swift_getAssociatedConformanceWitness', '_swift_getTypeByMangledNameInContext',
@@ -318,7 +321,7 @@ def main():
                                     + ['-emit-object', *[source(s) for s in sources], '-o', objects[name]]))
         for s in CSOURCES:
             objects[s] = OUT / (Path(s).stem + Path(s).suffix.replace('.', '_') + '.o')
-            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc'] if s.endswith('.m') else ['-std=c++17', '-fvisibility=hidden', '-fvisibility-inlines-hidden'] if s.endswith('.cpp') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
+            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc', *(['-fvisibility=hidden'] if s in CONTROLS else [])] if s.endswith('.m') else ['-std=c++17', '-fvisibility=hidden', '-fvisibility-inlines-hidden'] if s.endswith('.cpp') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
         # RangeSet (iOS 18): Swift's own sources with one change, as in scripts/build_missing.py.
         ranges = [OUT / (n + '.swift') for n in ('RangeSet', 'RangeSetRanges', 'DiscontiguousSlice')]
         for path in ranges:

@@ -17,6 +17,8 @@ The same package is for iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak
 This is a research project tested on two devices (iPhone X with iOS 16.7, iPhone 6s with iOS 15.8.8). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
 
+Apps that require iOS 26 or 27 have Liquid Glass, and the bars and controls of iOS 27, on all of these ([docs/GLASS.md](docs/GLASS.md)).
+
 ## Limits
 
 Apps that require iOS 26 or 27 have an encryption that these systems cannot open. The package decrypts them itself, on the phone and with the

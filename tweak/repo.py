@@ -52,6 +52,7 @@ tested on an iPhone X with iOS 16.7 and an iPhone 6s with iOS 15.8.8. Support fo
 <li>Sileo also installs ElleKit, which it needs.</li>
 <li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute. The
 first app that needs iOS 26 or 27 can take up to ten minutes.</li>
+<li>Apps that require iOS 26 or 27 have Liquid Glass and the bars and controls of iOS 27.</li>
 <li>Not every app works.</li></ul>
 <h2>ElleKit</h2>
 <p>By Évelyne Bélanger, under the BSD 3-Clause license. This is the official release, unmodified:

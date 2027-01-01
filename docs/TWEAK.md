@@ -328,8 +328,7 @@ Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) 
 It works on a copy, which is deleted afterwards. What another app hands over is in the control app's `Documents/Inbox`; iOS lets it read that only
 if its program is signed with the bundle identifier (`tweak/app/build_app.sh`). An app that was left alone before is patched again. That an app installs does not mean
 that it opens: apps for iOS 26 count on parts of SwiftUI that the library for iOS 16 does not have. The one for iOS 17 has the most used
-of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`): glass is a blurred material there, and what only tunes the bars of iOS 26 does
-nothing. `tweak/tests/ipa_files.py` checks the reading.
+of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`). Liquid Glass and the bars of iOS 27 are in [GLASS.md](GLASS.md). `tweak/tests/ipa_files.py` checks the reading.
 
 ## Exporting an IPA
 
