@@ -11,6 +11,7 @@ int main(void) {
 #define NAME(text) text, sizeof text - 1
         {NAME("SaySo8NSStringCG"), "NSString "},                                    // [NSString]
         {NAME("So42MXCrashDiagnosticObjectiveCExceptionReasonCSg"), "MXCrashDiagnosticObjectiveCExceptionReason "},
+        {NAME("SaySo16MXSignpostRecordCGSg"), "MXSignpostRecord "}, {NAME("SaySo21MXAppLaunchDiagnosticCGSg"), "MXAppLaunchDiagnostic "},
         {NAME("So6UIViewC_So0A10ControllerCt"), "UIView UIViewController "},        // words from before: "UIView" has one, which is not "View"
         {NAME("SDySo7NSCacheCySo8NSStringCSo7UIImageCGSo6UIFontCG"), "NSCache NSString UIImage UIFont "},
         {NAME("yyYaYbcSg"), ""}, {NAME("So6CGRectV"), ""}, {NAME("So10CFErrorRefa"), ""}, {NAME("So8NSObject_p"), ""},       // a structure, an alias, a protocol
