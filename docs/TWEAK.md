@@ -19,7 +19,7 @@ and compare it with `dpkg-query -W firmware`. Include both versions and the Sile
 The dependency error alone does not establish which iOS version is running.
 
 The full package asks Sileo for `firmware (>= 15.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 21 (iOS 15), Darwin 22 (iOS 16), and Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) on rootless and RootHide. This lets a device
+before unpacking and only accepts Darwin 21 (iOS 15), Darwin 22 (iOS 16), and Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) and iOS 17.7 on rootless and RootHide. This lets a device
 with a higher reported firmware version reach the check. On another iOS Sileo may download the package, but installation will still fail.
 
 ## What happens on iOS 16
