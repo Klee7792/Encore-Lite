@@ -67,6 +67,11 @@ private final class GlassMotion: ObservableObject {
     @Published var scale = CGSize(width: 1, height: 1)
     @Published var offset = CGSize.zero
 }
+// Only this is made again while the glass moves, not the glass.
+private struct GlassStretch: ViewModifier {
+    @ObservedObject var motion: GlassMotion
+    func body(content: Content) -> some View { content.scaleEffect(motion.scale).offset(motion.offset) }
+}
 private struct GlassPlate<S: Shape>: UIViewRepresentable {
     let look: Int, color: Color?, shape: S, group: AnyObject?, union: GlassName?
     let motion: GlassMotion
@@ -80,20 +85,28 @@ private struct GlassPlate<S: Shape>: UIViewRepresentable {
     }
 }
 
+// A widget is a picture that iOS makes of SwiftUI's views. It has no place for a view of UIKit's, and shows a sign in its stead.
+private let isWidget = (Bundle.main.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String == "com.apple.widgetkit-extension"
+
 private struct GlassLook<S: Shape>: ViewModifier {
     let glass: Glass
     let shape: S
-    var isProminent = false
+    let isProminent: Bool
+    init(glass: Glass, shape: S, isProminent: Bool = false) { self.glass = glass; self.shape = shape; self.isProminent = isProminent }
     @Environment(\.encoreGlassGroup) private var group
     @Environment(\.encoreGlassUnion) private var union
     @Environment(\.isEnabled) private var isEnabled
-    @StateObject private var motion = GlassMotion()
+    private var kept = SwiftUI.State(wrappedValue: GlassMotion())           // the attribute is a macro in the SDK, whose plug-in only Xcode has
+    private var motion: GlassMotion { kept.wrappedValue }
     func body(content: Content) -> some View {
         content
             .environment(\.encoreGlassUnion, nil)           // it is this glass that was meant
-            .scaleEffect(motion.scale).offset(motion.offset)
+            .modifier(GlassStretch(motion: motion))
             .background {
-                if glass.kind != .identity {
+                if glass.kind != .identity && isWidget {
+                    shape.fill(glass.kind == .clear ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
+                        .overlay { if isProminent { shape.fill(.tint) } else if let color = glass.color { shape.fill(color.opacity(0.7)) } }
+                } else if glass.kind != .identity {
                     GlassPlate(look: (glass.kind == .clear ? 1 : 0) | (isProminent ? 2 : 0) | (glass.isInteractive && isEnabled ? 4 : 0), color: glass.color, shape: shape,
                                group: group, union: union, motion: motion).accessibilityHidden(true)
                 }

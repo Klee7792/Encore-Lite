@@ -54,6 +54,7 @@ static double mixed(double a, double b, double t) { return a + (b - a) * t; }
 @property (nonatomic) BOOL joined;              // another one draws it
 @property (nonatomic, readonly) CGFloat radius;
 @property (nonatomic, readonly) BOOL capsule;
+@property (nonatomic, readonly) CGAffineTransform stretch;     // under a finger, about its middle
 @end
 static NSHashTable<EncoreGlassPlate *> *plates;
 @implementation EncoreGlassTouches {
@@ -134,21 +135,34 @@ static CGFloat apart(CGRect a, CGRect b) {
 // then at rest.
 - (void)look {
     NSMutableArray<EncoreGlassPlate *> *shown = [NSMutableArray array];
-    for (EncoreGlassPlate *plate in _members) if (plate.window && !plate.hidden && plate.alpha > .02 && !CGRectIsEmpty(plate.bounds)) [shown addObject:plate];
-    [shown sortUsingComparator:^NSComparisonResult(EncoreGlassPlate *a, EncoreGlassPlate *b) { return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame; }];
+    for (EncoreGlassPlate *plate in _members) if (plate.window && !plate.hidden && plate.alpha > .02 && !CGRectIsEmpty(plate.bounds) && shown.count < 24) [shown addObject:plate];
+    const NSUInteger count = shown.count;
     UIWindow *window = shown.firstObject.window;
-    const NSUInteger count = MIN(shown.count, 24);
-    Piece pieces[24]; NSUInteger hash = count, owner[24], set[24];
-    for (NSUInteger i = 0; i < count; i++) {
-        CALayer *layer = shown[i].layer.presentationLayer ?: shown[i].layer;
-        pieces[i] = (Piece){[layer convertRect:layer.bounds toLayer:window.layer.presentationLayer ?: window.layer], shown[i].radius};
-        const CGRect r = pieces[i].rect;
-        hash = hash * 31 + (NSUInteger)(long)(r.origin.x * 8) * 7 + (NSUInteger)(long)(r.origin.y * 8) * 13 + (NSUInteger)(long)(r.size.width * 8) * 17 + (NSUInteger)(long)(r.size.height * 8);
-        owner[i] = set[i] = i;
+    CALayer *ground = window.layer.presentationLayer ?: window.layer;
+    CGRect (^placeOf)(EncoreGlassPlate *) = ^(EncoreGlassPlate *plate) { CALayer *layer = plate.layer.presentationLayer ?: plate.layer; 
+        CGRect r = [layer convertRect:layer.bounds toLayer:ground];
+        if (plate.moved) return r;              // which its layer has in it
+        const CGAffineTransform t = plate.stretch; const CGFloat w = r.size.width * t.a, h = r.size.height * t.d;
+        return CGRectMake(CGRectGetMidX(r) - w / 2 + t.tx, CGRectGetMidY(r) - h / 2 + t.ty, w, h);
+    };
+    NSUInteger hash = count;
+    for (EncoreGlassPlate *plate in shown) {
+        const CGRect r = placeOf(plate);
+        hash += (NSUInteger)(__bridge void *)plate ^ (((NSUInteger)(long)(r.origin.x * 8) * 7 + (NSUInteger)(long)(r.origin.y * 8) * 13 + (NSUInteger)(long)(r.size.width * 8) * 17 + (NSUInteger)(long)(r.size.height * 8)) * 31);
     }
     const CFTimeInterval now = CACurrentMediaTime();
     if (hash == _seen && now > _busy) { _link.preferredFramesPerSecond = 10; return; }
     if (hash != _seen) { _seen = hash; _busy = now + .6; _link.preferredFramesPerSecond = 0; }
+    // The lowest of those that flow together draws them all, or it would cover what lies on the others.
+    NSMapTable<EncoreGlassPlate *, NSIndexPath *> *depths = [NSMapTable strongToStrongObjectsMapTable];
+    for (EncoreGlassPlate *plate in shown) {
+        NSUInteger way[64], n = 64;
+        for (UIView *v = plate; v.superview && n > 0; v = v.superview) way[--n] = [v.superview.subviews indexOfObjectIdenticalTo:v];
+        [depths setObject:[NSIndexPath indexPathWithIndexes:way + n length:64 - n] forKey:plate];
+    }
+    [shown sortUsingComparator:^NSComparisonResult(EncoreGlassPlate *a, EncoreGlassPlate *b) { return [[depths objectForKey:a] compare:[depths objectForKey:b]]; }];
+    Piece pieces[24]; NSUInteger owner[24], set[24];
+    for (NSUInteger i = 0; i < count; i++) { pieces[i] = (Piece){placeOf(shown[i]), shown[i].radius}; owner[i] = set[i] = i; }
     // One shape around all with the same ID.
     for (NSUInteger i = 0; i < count; i++) for (NSUInteger j = 0; j < i && owner[i] == i; j++) {
         if (owner[j] != j || !shown[i].unionID || ![shown[i].unionID isEqual:shown[j].unionID]) continue;
@@ -233,6 +247,7 @@ static CGFloat apart(CGRect a, CGRect b) {
 - (void)setJoined:(BOOL)joined { if (_joined != joined) { _joined = joined; _glass.opacity = joined ? 0 : 1; _plain.alpha = joined ? 0 : 1; } }
 - (CGFloat)radius { return MAX(_top, _low); }
 - (BOOL)capsule { return _isCapsule; }
+- (CGAffineTransform)stretch { return CATransform3DGetAffineTransform(_applied); }
 
 // How round the corners of an outline are, or that it is something else.
 static CGFloat cornerAt(CGPathRef path, CGPoint corner, CGFloat dx, CGFloat dy, CGFloat most) {
@@ -384,6 +399,7 @@ static CGFloat cornerAt(CGPathRef path, CGPoint corner, CGFloat dx, CGFloat dy, 
     if (same) return;
     for (NSUInteger i = 0; i < count; i++) { _rects[i] = rects[i]; _radii[i] = radii[i]; }
     _count = count; _smoothness = smoothness;
+    if (!_moved) self.layer.sublayerTransform = count || _joined ? CATransform3DIdentity : _applied;
     if (_glass && _size.width >= 1) [self draw:[self measure]];
 }
 
@@ -453,11 +469,13 @@ static CGFloat cornerAt(CGPathRef path, CGPoint corner, CGFloat dx, CGFloat dy, 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     CALayer *layer = _moved.layer;
-    if (!layer) self.layer.transform = t;
+    // SwiftUI sets the frame of this view again and again, which would take a transform of the view itself back. What is drawn for a group has it in its places.
+    if (!layer) self.layer.sublayerTransform = _count || _joined ? CATransform3DIdentity : t;
     else if (CATransform3DEqualToTransform(layer.sublayerTransform, _applied)) layer.sublayerTransform = t;     // or else it is the app's own
     _applied = t;
     [CATransaction commit];
     if (_motion) _motion(x, y, dx, dy);
+    [_group changed];
 }
 @end
 

@@ -34,5 +34,6 @@ translucent color but a color matrix over the finished glass, below its rim. `sp
 
 - Navigation bars, toolbars, tab bars, sheets and menus keep the looks of their iOS.
 - Glass does not switch between light and dark by what is behind it, and text on it has no vibrancy of its own.
+- Widgets have the blurred material: iOS makes pictures of them, which have no place for a layer of the compositor.
 - At most four pieces flow into one shape. `glassEffectTransition` and `glassEffectID` do nothing: a piece comes and goes as its view does.
 - An outline that is no rounded rectangle is cut out of a rectangle of glass and has no rim of its own.

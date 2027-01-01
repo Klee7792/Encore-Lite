@@ -13,7 +13,7 @@
 @property (nonatomic, copy) CGPathRef (^outline)(CGRect);       // +1. Without one it is a capsule, or has the corners of `cornerSource`
 @property (nonatomic, weak) CALayer *cornerSource;
 @property (nonatomic, strong) EncoreGlassGroup *group;
-@property (nonatomic, copy) id unionID;                         // those of a group with the same one are a single shape around all of them
+@property (nonatomic, strong) id unionID;                       // those of a group with the same one are a single shape around all of them
 @property (nonatomic, weak) UIView *moved;                      // what stretches with it under a finger; without one `motion` is told
 @property (nonatomic, copy) void (^motion)(CGFloat x, CGFloat y, CGFloat dx, CGFloat dy);
 - (void)refresh;
