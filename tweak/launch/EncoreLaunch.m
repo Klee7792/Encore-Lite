@@ -75,7 +75,7 @@ enum { ProgressNone, ProgressWaiting, ProgressLoading };        // SpringBoardHo
 
 static const double kDownload = 0.75;                           // of the ring
 static BOOL rings;                                              // whether icons can show it: otherwise a tap is answered with words
-static NSHashTable *iconViews;
+static NSHashTable *iconViews, *icons;
 static NSMutableDictionary<NSString *, EncoreLook *> *looks;    // by the path of the app
 static NSTimer *ticks;
 static NSMutableDictionary<NSString *, NSNumber *> *loaded;     // by identifier: when the App Store last said that it loads
@@ -86,6 +86,11 @@ static NSString *pathOf(id application) {
 }
 static NSString *pathOfIcon(id icon) { return pathOf(get(icon, "application")); }
 static void redraw(NSString *path) {
+    // Notify the SBLeafIcon's observers too: an enclosing SBFolderIcon caches _progressState/_progressPercent and
+    // only recomputes them in iconAccessoriesDidUpdate:, while a closed folder has no child SBIconView in iconViews.
+    SEL notify = sel_registerName("_notifyAccessoriesDidUpdate");
+    for (id icon in icons.allObjects)
+        if ((!path || [pathOfIcon(icon) isEqual:path]) && [icon respondsToSelector:notify]) ((void (*)(id, SEL))objc_msgSend)(icon, notify);
     SEL update = sel_registerName("_updateProgressAnimated:");
     for (id view in iconViews.allObjects) if (!path || [pathOfIcon(get(view, "icon")) isEqual:path]) ((void (*)(id, SEL, BOOL))objc_msgSend)(view, update, YES);
 }
@@ -121,6 +126,7 @@ static EncoreLook *waitingIcon(id icon) {
     if (!NSThread.isMainThread) return nil;
     NSString *path = pathOfIcon(icon);
     if (![path containsString:@"/containers/Bundle/Application/"]) return nil;
+    [icons addObject:icon];
     EncoreLook *one = looks[path];
     const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!one || now - one->looked > 2) look(path);
@@ -142,7 +148,8 @@ static BOOL has(const char *cls, const char *name) { return class_getInstanceMet
 static void hookIcons(void) {
     if (!has("SBLeafIcon", "progressState") || !has("SBLeafIcon", "progressPercent") || !has("SBLeafIcon", "isProgressPaused")
         || !has("SBIconView", "_updateProgressAnimated:") || !has("SBIconView", "icon") || !has("SBHApplicationIcon", "application")) return;
-    iconViews = [NSHashTable weakObjectsHashTable]; looks = [NSMutableDictionary dictionary]; loaded = [NSMutableDictionary dictionary];
+    iconViews = [NSHashTable weakObjectsHashTable]; icons = [NSHashTable weakObjectsHashTable];
+    looks = [NSMutableDictionary dictionary]; loaded = [NSMutableDictionary dictionary];
     __block IMP state = NULL, percent = NULL, paused = NULL, update = NULL;
     SEL stateName = sel_registerName("progressState"), percentName = sel_registerName("progressPercent"), pausedName = sel_registerName("isProgressPaused"),
         updateName = sel_registerName("_updateProgressAnimated:");
@@ -166,7 +173,10 @@ static void hookIcons(void) {
     if (!percent || !paused) return;
     state = hook("SBLeafIcon", "progressState", "q@:", ^long long(id self) {
         const long long own = ((long long (*)(id, SEL))state)(self, stateName);
-        if (own != ProgressNone && NSThread.isMainThread && sharesRing(self)) loaded[get(self, "applicationBundleID")] = @(NSProcessInfo.processInfo.systemUptime);
+        if (own != ProgressNone && NSThread.isMainThread && sharesRing(self)) {
+            [icons addObject:self];
+            loaded[get(self, "applicationBundleID")] = @(NSProcessInfo.processInfo.systemUptime);
+        }
         return own == ProgressNone && waitingIcon(self) ? ProgressLoading : own;
     });
     rings = state != NULL;
@@ -175,6 +185,8 @@ static void hookIcons(void) {
     notify_register_dispatch("dev.px86.encore-lite.waiting", &changes, dispatch_get_main_queue(), ^(int token) {
         NSMutableSet *shown = [NSMutableSet set];
         for (id view in iconViews.allObjects) { NSString *path = pathOfIcon(get(view, "icon")); if ([path containsString:@"/containers/Bundle/Application/"]) [shown addObject:path]; }
+        for (id icon in icons.allObjects) { NSString *path = pathOfIcon(icon); if ([path containsString:@"/containers/Bundle/Application/"]) [shown addObject:path]; }
+        for (NSString *path in shown) if (looks[path] && looks[path]->waits) look(path);
         for (NSString *path in shown) look(path);
         for (NSString *path in looks.allKeys) if (![shown containsObject:path] && !looks[path]->looking) [looks removeObjectForKey:path];     // deleted, or not on a page
     });
