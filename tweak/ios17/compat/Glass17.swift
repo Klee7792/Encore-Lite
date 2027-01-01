@@ -87,6 +87,8 @@ private struct GlassPlate<S: Shape>: UIViewRepresentable {
 
 // A widget is a picture that iOS makes of SwiftUI's views. It has no place for a view of UIKit's, and shows a sign in its stead.
 private let isWidget = (Bundle.main.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String == "com.apple.widgetkit-extension"
+// iOS 15 does not tell UIKit's views of .tint(_:), and has no way to ask for the color.
+private let tintStaysInside = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 16
 
 private struct GlassLook<S: Shape>: ViewModifier {
     let glass: Glass
@@ -107,8 +109,9 @@ private struct GlassLook<S: Shape>: ViewModifier {
                     shape.fill(glass.kind == .clear ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
                         .overlay { if isProminent { shape.fill(.tint) } else if let color = glass.color { shape.fill(color.opacity(0.7)) } }
                 } else if glass.kind != .identity {
-                    GlassPlate(look: (glass.kind == .clear ? 1 : 0) | (isProminent ? 2 : 0) | (glass.isInteractive && isEnabled ? 4 : 0), color: glass.color, shape: shape,
+                    GlassPlate(look: (glass.kind == .clear ? 1 : 0) | (isProminent && !tintStaysInside ? 2 : 0) | (glass.isInteractive && isEnabled ? 4 : 0), color: glass.color, shape: shape,
                                group: group, union: union, motion: motion).accessibilityHidden(true)
+                    if isProminent && tintStaysInside && glass.color == nil { shape.fill(.tint).opacity(0.85).modifier(GlassStretch(motion: motion)) }
                 }
             }
     }
