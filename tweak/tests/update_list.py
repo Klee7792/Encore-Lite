@@ -107,8 +107,21 @@ static NSArray *names; static NSMutableArray *sent; static int fails;
 @interface UpdatesManager : NSObject
 @end
 @implementation UpdatesManager
+#ifdef SEVENTEEN        // read from appstored of 17.2.1: an object is asked, and the App Store has a way of its own to the list
+- (BOOL)_shouldUseModernUpdates { return YES; }
+@end
+static int reloads;
+@interface LibraryService : NSObject
+@end
+@implementation LibraryService
+- (void)executeQueryForUpdatesReloadingFromServer:(BOOL)reload withReplyHandler:(void (^)(NSArray *))reply { reloads += reload; reply(@[@"a"]); }
+@end
+static BOOL modern(void) { return [[UpdatesManager new] _shouldUseModernUpdates]; }
+#else
 + (BOOL)_shouldUseModernUpdates { return YES; }
 @end
+static BOOL modern(void) { return [(id)UpdatesManager.class _shouldUseModernUpdates]; }
+#endif
 static UpdatesTask *asked(int count) {
     UpdatesTask *task = [UpdatesTask new]; NSMutableArray *apps = [NSMutableArray array];
     for (int i = 1; i <= count; i++) { UpdatableApp *app = [UpdatableApp new]; app.storeItemID = @(i); [apps addObject:app]; }
@@ -118,7 +131,7 @@ static UpdatesTask *asked(int count) {
 }
 static void twoParts(void) {
     names = @[@"com.example.a", @"com.example.b", @"com.example.c"]; sRealVersion = @"16.7"; sRealBuild = @"20H19";
-    hookList(); assert(![(id)UpdatesManager.class _shouldUseModernUpdates]);
+    assert(modern()); hookList(); assert(!modern());
     sPatched = @[@"com.example.b"];
     UpdatesTask *task = asked(4);           // the fourth is not on the phone
     assert([sent isEqual:(@[@[@NO, @[@2]], @[@YES, @[@1, @3, @4]]])]);
@@ -154,7 +167,7 @@ static void twoParts(void) {
 static int count(sqlite3 *db, const char *sql) { sqlite3_stmt *s; assert(!sqlite3_prepare_v2(db, sql, -1, &s, NULL)); assert(sqlite3_step(s) == SQLITE_ROW); int n = sqlite3_column_int(s, 0); sqlite3_finalize(s); return n; }
 static sqlite3 *make(NSString *path, const char *sql) { sqlite3 *db; assert(!sqlite3_open(path.UTF8String, &db) && !sqlite3_exec(db, sql, NULL, NULL, NULL)); return db; }
 int main(int argc, char **argv) { @autoreleasepool {
-    NSString *folder = [@(argv[1]) stringByAppendingPathComponent:@"Persistence"], *key = @"EncoreLiteListVersion";
+    NSString *folder = [@(argv[1]) stringByAppendingPathComponent:@"Persistence"], *key = @"EncoreLiteListVersion2";
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     sqlite3 *other = make([folder stringByAppendingPathComponent:@"other.db"], "PRAGMA journal_mode=WAL; CREATE TABLE a (b)");
     const char *fill = "INSERT INTO app_updates VALUES ('waits', 0), ('waits too', 0), ('installed', 1), ('installing', 2)";
@@ -174,6 +187,14 @@ int main(int argc, char **argv) { @autoreleasepool {
     assert(count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && !sqlite3_exec(db, fill, NULL, NULL, NULL));
     [defaults setObject:@"17.2.1" forKey:key]; forgetOldUpdates();
     assert(count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0);
+#ifdef SEVENTEEN
+    __block int replies = 0; void (^reply)(NSArray *) = ^(NSArray *apps) { replies += apps.count; }; hookUpdates();
+    [defaults setObject:@"17.2.1" forKey:key]; assert(!sqlite3_exec(db, fill, NULL, NULL, NULL));
+    [[LibraryService new] executeQueryForUpdatesReloadingFromServer:NO withReplyHandler:reply];
+    assert(replies == 1 && !reloads && count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 2);      // it only looks
+    [[LibraryService new] executeQueryForUpdatesReloadingFromServer:YES withReplyHandler:reply];
+    assert(replies == 2 && reloads == 1 && count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0);
+#endif
     sqlite3_close(db); [defaults setObject:@"17.2.1" forKey:key]; forgetOldUpdates();       // not found: tried again the next time
     assert([[defaults stringForKey:key] isEqual:@"17.2.1"]);
     [defaults removeObjectForKey:key]; [defaults removeObjectForKey:@"EncoreLiteListApps"]; sqlite3_close(other);
@@ -191,10 +212,13 @@ def main():
             code.write_text(START + function + END)
             subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Werror', '-Wno-unused-variable', '-DENCORE_VERSION="9.9"', *flags, '-framework', 'Foundation', code, '-o', program], check=True)
             subprocess.run([program], check=True)
-        code, program = Path(folder, 'daemon.m'), Path(folder, 'encore-update-list-daemon')
+        code = Path(folder, 'daemon.m')
         code.write_text(DAEMON.replace('%s', str(HERE.parent / 'installer/EncoreInstaller.m'), 1))
-        subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Werror', '-I', HERE.parent, '-framework', 'Foundation', '-lsqlite3', code, '-o', program], check=True)
-        subprocess.run([program, folder], check=True)
+        for name, flags in (('16', []), ('17', ['-DSEVENTEEN'])):
+            program, place = Path(folder, 'encore-update-list-daemon' + name), Path(folder, name)
+            place.mkdir()
+            subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Werror', '-I', HERE.parent, '-framework', 'Foundation', '-lsqlite3', *flags, code, '-o', program], check=True)
+            subprocess.run([program, place], check=True)
     print('Update list passed')
 
 

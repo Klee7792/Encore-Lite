@@ -209,12 +209,12 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
 
 // A purchase that Apple answers with a question (the payment sheet for an app this account never had) is sent again once the user agreed. That request
 // is composed anew, with the phone's own iOS, and goes straight to the method the two others end in: Apple showed the sheet for an app for iOS 26 and
-// then refused it ("requires iOS 26.0"; Hermes Agent, 29 December). Only purchases: a list that is asked for with the truth has to stay that way.
+// then refused it ("requires iOS 26.0"; Hermes Agent, 29 December). Only purchases, and a list that is asked for with the truth, which has to stay that way.
 static void hookRetry(Class session) {
     SEL s = sel_registerName("dataTaskWithRequest:signpostID:completionHandler:");
     __block IMP old = NULL;
     old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request, unsigned long long signpost, id handler) {
-        if ([request.URL.absoluteString containsString:@"buyProduct"]) request = withStoreVersion(request);
+        if ([request.URL.absoluteString containsString:@"buyProduct"] || [NSURLProtocol propertyForKey:kTruth inRequest:request]) request = withStoreVersion(request);
         return ((id (*)(id, SEL, id, unsigned long long, id))old)(self, s, request, signpost, handler);
     });
 }
@@ -282,7 +282,8 @@ static int forgetUpdates(const char *path) {
     return forgotten;                   // -1: it is not the one with the updates
 }
 static void forgetOldUpdates(void) {
-    NSString *const key = @"EncoreLiteListVersion", *const appsKey = @"EncoreLiteListApps", *now = storeVersion() ?: sRealVersion;
+    NSString *const key = @"EncoreLiteListVersion2", *const appsKey = @"EncoreLiteListApps", *now = storeVersion() ?: sRealVersion;
+    // "2": once for everybody with 0.6.14, because on iOS 17 all apps were asked for as the newer iOS until then.
     @synchronized (key) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSArray *newer = storeVersion() ? ELPatchedApps() : @[], *before = [defaults arrayForKey:appsKey];      // no list: from 0.5.7, for all apps
@@ -344,11 +345,15 @@ static void hookList(void) {
         }
         object_setIvarWithStrongDefault(self, apps, all);
     });
-    {   // Another kind of request, which Apple can switch on for some phones, has no such place. appstored empties the list itself when this changes.
-        SEL s = sel_registerName("_shouldUseModernUpdates");
+    // Another kind of request, which Apple can switch on for some phones, has no such place. appstored empties the list itself when this changes.
+    SEL kind = sel_registerName("_shouldUseModernUpdates"); Class manager = objc_getClass("UpdatesManager");
+    if (class_getClassMethod(manager, kind)) {
         __block IMP old = NULL;
-        old = hook(object_getClass(objc_getClass("UpdatesManager")), sel_getName(s), ^BOOL(id self) { return !storeVersion() && ((BOOL (*)(id, SEL))old)(self, s); });
-    }
+        old = hook(object_getClass(manager), sel_getName(kind), ^BOOL(id self) { return !storeVersion() && ((BOOL (*)(id, SEL))old)(self, kind); });
+    } else if (class_getInstanceMethod(manager, kind)) {
+        // iOS 17 asks an object, once, and keeps the answer until appstored ends. So it is the same with the switch on and off.
+        hook(manager, sel_getName(kind), ^BOOL(id self) { return NO; });
+    } else os_log_error(OS_LOG_DEFAULT, "EncoreInstaller: unknown which kind of list is asked for");
 }
 // Whoever asks for a new list: the App Store the first, the control app the second.
 static void hookUpdates(void) {
@@ -358,6 +363,14 @@ static void hookUpdates(void) {
         old = hook(NSClassFromString(place[0]), sel_getName(s), ^(id self, id reply) {
             @autoreleasepool { forgetOldUpdates(); }
             ((void (*)(id, SEL, id))old)(self, s, reply);
+        });
+    }
+    {   // iOS 17's App Store asks here, with the apps of the account.
+        SEL s = sel_registerName("executeQueryForUpdatesReloadingFromServer:withReplyHandler:");
+        __block IMP old = NULL;
+        old = hook(objc_getClass("LibraryService"), sel_getName(s), ^(id self, BOOL reload, id reply) {
+            if (reload) @autoreleasepool { forgetOldUpdates(); }
+            ((void (*)(id, SEL, BOOL, id))old)(self, s, reload, reply);
         });
     }
     // "Update All", and automatic updates: not from an older list.

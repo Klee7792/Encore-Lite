@@ -33,8 +33,10 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
    here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. A purchase
    that iOS sends again after the payment sheet is composed anew and passes the same place (`hookRetry`, 0.6.3). The waiting
-   updates are also deleted when an app is not patched any more, and by `encore-patch restore-all` when the package is removed, because nothing takes them back after that. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
-   "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 27.2 as before.
+   updates are also deleted when an app is not patched any more, and by `encore-patch restore-all` when the package is removed, because nothing takes them back after that. `appstored` of iOS 15 and 16 works like this.
+   iOS 17's has the same classes (read from 17.2.1), with two differences that were missed until 0.6.14: whether the newer kind of request is used, which cannot be split,
+   is asked of an object and kept, so the hook answers no for good; and the App Store asks for a new list through `LibraryService`. Before that all apps were asked for as
+   iOS 27.2 there, and turning the switch off did not take the updates back. If the classes are missing, the log says "the list of updates cannot be asked for in two parts".
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
 2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
