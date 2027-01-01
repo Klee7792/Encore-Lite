@@ -100,6 +100,9 @@ ones, so such apps cannot run on this phone.
 - A weak class reference the OS lacks (`_OBJC_CLASS_$_X`, in the GOT or `__objc_classrefs`) is bound to a placeholder
   class (`MissingClasses.m`) whose unimplemented messages answer zero. Before this, `@[ [X class], ... ]` threw on nil.
   (`__objc_classrefs` section names are exactly 16 characters: compare with `strncmp(..., 16)`.)
+- A class that an app mentions only in the name of a type (`[NewClass]?` that is passed on or described) has no such reference. It gets its
+  placeholder when that name is looked up (`NamedClasses.h`, `encore_name_classes`). Names of iOS itself and names put together at run time are
+  left alone. Not found: a class with the same name as a protocol earlier in the name (`NSObject`), which is then written as a reference to it.
 - `-registerForTraitChanges:withHandler:`, `-registerForTraitChanges:withTarget:action:` and
   `-unregisterForTraitChanges:` exist on views, view controllers, presentation controllers and window scenes
   (`TraitObserver.m`), next to the Swift spellings.
