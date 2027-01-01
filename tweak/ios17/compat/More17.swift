@@ -62,3 +62,13 @@ extension Spring {
         velocity = nextVelocity
     }
 }
+
+extension PhaseAnimator {
+    // On iOS 17.0, a continuous PhaseAnimator (without a trigger) can spin forever in SwiftUI's
+    // Update.dispatchActions RunLoop observer (100% main-thread CPU watchdog hang, e.g. Notion's
+    // ShimmerView returning .linear(duration: 0) for the reset phase). Forwarding to the triggered
+    // initializer with a constant trigger renders the initial phase without entering the broken loop.
+    nonisolated public init<S: Sequence>(encoreSteady phases: S, content: @escaping (Phase) -> Content, animation: @escaping (Phase) -> Animation?) where S.Element == Phase {
+        self.init(phases, trigger: false, content: content, animation: animation)
+    }
+}

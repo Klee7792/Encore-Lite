@@ -203,6 +203,9 @@ REPLACED = {
     # iOS 17.0-17.3's SwiftUI.Spring.update omits the initial value when writing `value` back.
     '_$s7SwiftUI6SpringVAAE12encoreUpdate5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF':
         '_$s7SwiftUI6SpringV6update5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF',
+    # iOS 17.0's continuous PhaseAnimator (without a trigger) can spin forever in Update.dispatchActions.
+    '_$s7SwiftUI13PhaseAnimatorVAAE12encoreSteady7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC':
+        '_$s7SwiftUI13PhaseAnimatorV_7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC',
 }
 # The same for functions of the runtime and SwiftUI that have Apple's name in our sources, and those the patcher renames calls to.
 OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_task_localValuePop',
