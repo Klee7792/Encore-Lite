@@ -1090,7 +1090,7 @@ static void putBack(const App &a, NSDictionary *record) {
 static bool describes(NSDictionary *record, const App &a) { return [a.path isEqual:record[@"path"]] && [a.version isEqual:record[@"version"]]; }
 
 static bool rebuildPlain(const App &app, NSDictionary *record) {
-    return kSystem->major == 15 && app.decrypted && app.needsNewer && [record[@"decrypted"] boolValue] &&
+    return kSystem->fromOriginals && app.decrypted && app.needsNewer && [record[@"decrypted"] boolValue] &&
            !record[@"discarded"] && describes(record, app);
 }
 
@@ -1660,7 +1660,7 @@ static void patchApp(const App &a, bool settle = false) {
         // `decrypted` is for one that came that way: given back, an app of the App Store's is encrypted again and has to be decrypted again.
         // The marker is made first and the record says so: an app that is given back does not keep it.
         NSDictionary *entry = @{@"trustMarker": @(makeTrustMarker(a)), @"texts": olderTexts(a.path), @"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
-                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(a.decrypted), @"signedInputs": @(kSystem->major == 15 && a.decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
+                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(a.decrypted), @"signedInputs": @(kSystem->fromOriginals && a.decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {
