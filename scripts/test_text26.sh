@@ -9,7 +9,9 @@ ours=("${swift[@]}" -target arm64-apple-ios16.0-macabi -enable-library-evolution
 # Not optimized, so that a function of the module's own is still there to be called.
 "${ours[@]}" -Onone -module-name EncoreGlass -Xfrontend -module-abi-name -Xfrontend SwiftUI "$root"/tweak/ios17/compat/{Glass17,Text26}.swift "$root/shims/missing/swiftui/Corners26.swift" -o text.o &
 "${swift[@]}" -target arm64-apple-ios26.0-macabi -emit-object "$root/tests/mobile/Text26.swift" -module-name Client -o client.o &
+# What Glass17.swift calls.
+xcrun clang -isysroot "$sdk" -target arm64-apple-ios16.0-macabi -iframework "$support/System/Library/Frameworks" -fobjc-arc -w -c "$root/shims/mobile/GlassView.m" -o glassview.o &
 for job in $(jobs -p); do wait "$job"; done
-"${swift[@]}" -target arm64-apple-ios26.0-macabi client.o text.o line.o -framework SwiftUI -framework UIKit -framework CoreText -o client
+"${swift[@]}" -target arm64-apple-ios26.0-macabi client.o text.o line.o glassview.o -framework SwiftUI -framework UIKit -framework CoreText -framework QuartzCore -o client
 nm -m client | grep -E '4FontV6scaled2by|4FontV.*7resolve2in' | grep -q '__text' || { echo 'the client does not use ours'; exit 1; }
 ./client
