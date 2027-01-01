@@ -1428,62 +1428,7 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
 
 // --------------------------------------------------------------------------- v5 FairPlay decrypt (hermes)
 
-static id encoreFindKey(id obj, NSString *key) {
-    if ([obj isKindOfClass:NSDictionary.class]) {
-        if (id v = ((NSDictionary *)obj)[key]) return v;
-        for (id k in (NSDictionary *)obj) if (id r = encoreFindKey(((NSDictionary *)obj)[k], key)) return r;
-    } else if ([obj isKindOfClass:NSArray.class]) {
-        for (id e in (NSArray *)obj) if (id r = encoreFindKey(e, key)) return r;
-    }
-    return nil;
-}
-
-// The App Store accounts of this phone. A saved token names its account, and the accounts database knows the number of that. There can be several:
-// one that signed out, or another for Media & Purchases. The number was taken from the record of the Apple Music subscription before, which can be
-// another account: "downloaded with another Apple ID" for one's own app (issues 197 and 252).
-struct StoreAccount { NSString *identifier, *token, *number, *storefront; bool active; };
-static std::vector<StoreAccount> storeAccounts(void) {
-    NSMutableDictionary<NSString *, NSString *> *tokens = [NSMutableDictionary dictionary];
-    NSDictionary *query = @{(id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: @"com.apple.itunesstored.token",
-                            (id)kSecReturnData: @YES, (id)kSecReturnAttributes: @YES, (id)kSecMatchLimit: (id)kSecMatchLimitAll};
-    CFTypeRef result = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) == errSecSuccess && result) {
-        id found = (__bridge_transfer id)result;
-        if ([found isKindOfClass:NSArray.class]) for (NSDictionary *item in found) {
-            NSString *account = text(item[(id)kSecAttrAccount]); NSData *data = item[(id)kSecValueData];
-            NSString *token = [data isKindOfClass:NSData.class] && data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-            if (account.length && token.length) tokens[account] = token;
-        }
-    }
-    std::vector<StoreAccount> out;
-    sqlite3 *db = NULL; sqlite3_stmt *row = NULL;
-    const char *ask = "SELECT a.ZIDENTIFIER, a.ZACTIVE, p.ZKEY, p.ZVALUE FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK JOIN ZACCOUNTPROPERTY p ON p.ZOWNER = a.Z_PK "
-                      "WHERE t.ZIDENTIFIER = 'com.apple.account.iTunesStore' AND p.ZKEY IN ('dsid', 'storefrontID')";
-    if (sqlite3_open_v2("/var/mobile/Library/Accounts/Accounts3.sqlite", &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK) {
-        sqlite3_busy_timeout(db, 2000);
-        if (sqlite3_prepare_v2(db, ask, -1, &row, NULL) == SQLITE_OK) while (sqlite3_step(row) == SQLITE_ROW) {
-            const char *identifier = (const char *)sqlite3_column_text(row, 0), *key = (const char *)sqlite3_column_text(row, 2); const void *bytes = sqlite3_column_blob(row, 3);
-            if (!identifier || !key || !bytes || !tokens[@(identifier)]) continue;
-            id value = [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:NSNumber.class, NSString.class, nil]
-                                                           fromData:[NSData dataWithBytes:bytes length:(NSUInteger)sqlite3_column_bytes(row, 3)] error:NULL];
-            auto it = std::find_if(out.begin(), out.end(), [&](const StoreAccount &one) { return [one.identifier isEqual:@(identifier)]; });
-            if (it == out.end()) it = out.insert(out.end(), {@(identifier), tokens[@(identifier)], nil, nil, sqlite3_column_int(row, 1) != 0});
-            if (!strcmp(key, "dsid")) it->number = [value description]; else it->storefront = [value description];
-        }
-        sqlite3_finalize(row);
-    }
-    sqlite3_close(db);
-    // Without an answer from the database: what the store's settings say, with the only token there is.
-    if (!std::any_of(out.begin(), out.end(), [](const StoreAccount &one) { return one.number.length > 0; }) && tokens.count) {
-        id number = encoreFindKey([NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.apple.itunesstored.plist"], @"aid");
-        if (number) out = {{tokens.allKeys.firstObject, tokens.allValues.firstObject, [number description], nil, true}};
-    }
-    return out;
-}
-static NSString *activeStorefront(void) {
-    NSDictionary *p = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.apple.itunesstored.plist"];
-    return text(p[@"AccountsNotificationPlugin.ActiveStorefrontIdentifier"] ?: encoreFindKey(p, @"ActiveStorefrontIdentifier"));
-}
+#include "StoreAccounts.h"
 
 // The number of the account an app was bought with, as far as its license says it: 32 bits, 0 if it says nothing.
 static uint32_t ownerOf(const App &a) {
@@ -1503,10 +1448,14 @@ static bool storeAccountFor(const App &a, StoreAccount &out) {
         if (owns || (one.active && !best) || !best) best = &one;
         if (owns) break;
     }
-    if (!best) return false;
-    out = *best;
-    if (NSString *current = !out.storefront.length || out.active ? activeStorefront() : nil; current.length) out.storefront = current;
-    return out.token.length && out.storefront.length;
+    if (best) {
+        out = *best;
+        if (NSString *current = !out.storefront.length || out.active ? activeStorefront() : nil; current.length) out.storefront = current;
+    }
+    if (best && out.token.length && out.storefront.length) return true;
+    // Which part it was: all of them were "nobody is signed in" (a phone with 17.2.1 whose owner was).
+    say(@"  App Store account: %@, %zu known, number %@, store %@", tokenNote(), all.size(), best ? @"found" : @"missing", best && out.storefront.length ? @"found" : @"missing");
+    return false;
 }
 
 static const int kNoSession = 90;
