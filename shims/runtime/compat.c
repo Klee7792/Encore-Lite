@@ -885,9 +885,13 @@ int encore_resolve_type_name(size_t request, const char *name, size_t len, const
     return 0;
 }
 
+// Gives a placeholder to each Objective-C class in the name that this iOS lacks (shims/mobile/MissingClasses.m, which replaces this default).
+__attribute__((weak, visibility("hidden"))) void encore_name_classes(const char *name, size_t len) {}
+
 static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, size_t len, const void *const *args,
                                              const void *substitution, const void *witnesses) {
     enc_type_lookup result;
+    encore_name_classes(name, len);
     // Without hooks nothing corrects what iOS makes of the synthetic protocol (enc_existential): a value with room for a witness table that is not there, and all
     // that comes behind it in a tuple is read from the wrong place (Waze and Uber on RootHide). The library's own reader knows such protocols.
     if (!enc_orig_existential && enc_has_objc_protocol_ref(name, len) && !enc_has_missing_type_ref(name, len) &&
@@ -1029,6 +1033,7 @@ static const void *enc_retry_lookup(void *context) {
 }
 // What the entry points below say to iOS. A name with an Objective-C protocol stays as it is where nothing but the replacement corrects it, which has to see it.
 static const char *enc_entry_name(const char *name, size_t len, size_t *out_len) {
+    encore_name_classes(name, len);             // here too: what comes to enc_hook_type_by_name may be a copy, which is left alone
     if (!enc_overridden || !name || !len || !enc_has_objc_protocol_ref(name, len) || enc_has_missing_type_ref(name, len)) return encore_translate_mangled(name, len, out_len);
     *out_len = len;
     return name;

@@ -71,9 +71,9 @@ def test(work):
 
 def test_names(work):
     """Reading newer type names: without a function hook (OverrideSlot.c), where the function has no name (HiddenLookup.c), and iOS 15's plain
-    types for protocols (ExistentialNames.c)."""
+    types for protocols (ExistentialNames.c). Classes that only a name mentions (NamedClasses.c)."""
     swift = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip() + '/usr/lib/swift'
-    for name in ('OverrideSlot', 'HiddenLookup', 'ExistentialNames'):
+    for name in ('OverrideSlot', 'HiddenLookup', 'ExistentialNames', 'NamedClasses'):
         subprocess.run(['clang', '-w', '-O1', '-I', ROOT / 'shims/common', ROOT / 'tests/mobile' / (name + '.c'), '-L', swift, '-lswiftCore',
                         '-framework', 'Foundation', '-lobjc', '-o', work / name], check=True)
         result = subprocess.run([work / name], capture_output=True, text=True)
