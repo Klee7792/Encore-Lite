@@ -84,6 +84,68 @@ extension Tips {
 private func isOver(_ tip: any Tip) -> Bool { if case .invalidated = tip.status { true } else { false } }
 private func follow(_ tip: some Tip, _ changed: () -> Void) async { for await _ in tip.shouldDisplayUpdates { changed() } }
 
+private struct EncoreNeverTip: Tip {
+    var id: String { "dev.px86.encore.never-tip" }
+    var title: Text { Text("") }
+    var options: [any TipOption] { [Tips.MaxDisplayCount(0)] }
+}
+
+private func eraseTip<T: Tip>(_ tip: T) -> AnyTip { AnyTip(tip) }
+
+@MainActor
+private func makeIOS17TipView<T: Tip>(
+    _ tip: T,
+    arrowEdge: Edge?,
+    action: @escaping @MainActor @Sendable (Tips.Action) -> Void
+) -> TipView<T> {
+    TipView(tip, arrowEdge: arrowEdge, action: action)
+}
+
+extension TipView where Content == AnyTip {
+    // iOS 18 added TipView.init(_: (any Tip)?, arrowEdge:action:) where Content == AnyTip (issue 382).
+    // iOS 17.0 only exports TipView.init<Content: Tip>(_: Content, arrowEdge:action:).
+    @_silgen_name("$s6TipKit0A4ViewV_9arrowEdge6actionACyAA03AnyA0VGAA0A0_pSg_7SwiftUI0E0OSgyAA4TipsO6ActionVctcAGRszrlufC")
+    @MainActor @preconcurrency public init(
+        encoreOptional tip: (any Tip)?,
+        arrowEdge: Edge? = nil,
+        action: @escaping @MainActor @Sendable (Tips.Action) -> Void = { _ in }
+    ) {
+        let wrapped = tip.map { eraseTip($0) } ?? AnyTip(EncoreNeverTip())
+        self = makeIOS17TipView(wrapped, arrowEdge: arrowEdge, action: action)
+    }
+}
+
+extension View {
+    // iOS 18 replaced popoverTip<Content: Tip>(_:arrowEdge:action:) with popoverTip(_: (any Tip)?, arrowEdge:action:).
+    // Names avoid words Swift mangling compresses ("Tip", "Edge", "Action") so build_compat.py matches QOMQ cleanly.
+    @_silgen_name("$s7SwiftUI4ViewP6TipKitE07popoverD0_9arrowEdge6actionQrAD0D0_pSg_AA0H0OyAD4TipsO6ActionVctF")
+    @ViewBuilder public nonisolated func encorePopupCard(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge = .top,
+        action: @escaping @MainActor @Sendable (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        if let tip {
+            self.popoverTip(eraseTip(tip), arrowEdge: arrowEdge, action: action)
+        } else {
+            self
+        }
+    }
+
+    // iOS 18.4 made arrowEdge optional (Edge? = nil).
+    @_silgen_name("$s7SwiftUI4ViewP6TipKitE07popoverD0_9arrowEdge6actionQrAD0D0_pSg_AA0H0OSgyAD4TipsO6ActionVctF")
+    @ViewBuilder public nonisolated func encorePopupFlex(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge? = nil,
+        action: @escaping @MainActor @Sendable (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        if let tip {
+            self.popoverTip(eraseTip(tip), arrowEdge: arrowEdge ?? .top, action: action)
+        } else {
+            self
+        }
+    }
+}
+
 private final class Listeners: @unchecked Sendable {
     private let lock = NSLock()
     private var all: [Int: () -> Void] = [:], last = 0
