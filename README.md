@@ -1,6 +1,6 @@
 # Encore-Lite
 
-Run App Store apps that require up to iOS 27 on a jailbroken iPhone or iPad with iOS 15, iOS 16, or iOS 17.0 to 17.3.1.
+Run App Store apps that require up to iOS 27 on a jailbroken iPhone or iPad with iOS 15, iOS 16, or iOS 17.0 to 17.3.1. iOS 17.7 is experimental.
 
 An app's binaries are rewritten so that the APIs iOS 16 lacks come from shared compatibility libraries. Drivers, the
 keybag, media and network services stay iOS 16's own. Newer SwiftUI apps can use iOS 27's SwiftUI, relinked from the shared
