@@ -44,8 +44,13 @@ public struct UITraitHDRHeadroomUsageLimit: UITraitDefinition {
     public static var _isPrivate: Bool { false }
     public static var _defaultValueRepresentsUnspecified: Bool { true }
 }
+#if ENCORE_TITLE_ALIGNMENT            // Traits17.h
+public typealias TitleAlignment = UINavigationItemTitleAlignment
+#else
+public typealias TitleAlignment = UINavigationItem.TitleAlignment
+#endif
 public struct UITraitNavigationTitleAlignment: UITraitDefinition {
-    public static var defaultValue: UINavigationItem.TitleAlignment { UINavigationItem.TitleAlignment(rawValue: 0)! }
+    public static var defaultValue: TitleAlignment { TitleAlignment(rawValue: 0)! }
     public static var name: String { "NavigationTitleAlignment" }
     public static var identifier: String { "UITraitNavigationTitleAlignment" }
     public static var affectsColorAppearance: Bool { false }

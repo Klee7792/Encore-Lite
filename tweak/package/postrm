@@ -6,8 +6,9 @@ remove)
     for name in installd appstored AppStore TestFlight $more installcoordinationd com.apple.MobileInstallationHelperService; do
         killall -9 "$name" 2>/dev/null
     done
+    rm -f @SYSTEM@/private/var/mobile/Library/Caches/dev.px86.encore-lite.glass
     uicache -a 2>/dev/null ;;
 purge)
-    rm -rf @STATE@ @ROOT@/var/lib/encore-lite ;;
+    rm -rf @STATE@ @ROOT@/var/lib/encore-lite @ROOT@/usr/share/encore-lite/settings ;;
 esac
 exit 0

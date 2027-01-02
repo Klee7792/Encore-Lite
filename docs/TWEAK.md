@@ -19,13 +19,17 @@ and compare it with `dpkg-query -W firmware`. Include both versions and the Sile
 The dependency error alone does not establish which iOS version is running.
 
 The full package asks Sileo for `firmware (>= 15.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 21 (iOS 15), Darwin 22 (iOS 16), and Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) on rootless and RootHide. This lets a device
+before unpacking and only accepts Darwin 21 (iOS 15), Darwin 22 (iOS 16), and Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) and iOS 17.7 on rootless and RootHide. This lets a device
 with a higher reported firmware version reach the check. On another iOS Sileo may download the package, but installation will still fail.
 
 ## What happens on iOS 16
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps
-   whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. `/private/var/tmp/encore-installer.off` turns it off.
+   whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. The switch in the control app turns it off. What is off has a file in
+   `/usr/share/encore-lite/settings` of the jailbreak ([Settings.h](../tweak/Settings.h)). Until 0.6.14 that was `/private/var/tmp/encore-installer.off`, which still works by hand, but
+   iOS empties that folder at each start, also after a userspace reboot: compatibility was on again.
+   Under Dopamine the sandbox of the control app refuses the new folder. What it wants is then left in the older one (`encore-installer.off` or `.on`), which
+   counts at once, and `encore-patch` takes it over (`settleSwitches`).
    `appstored` keeps the updates it was offered and tells Apple they are installed, so Apple never takes one back. When the reported version has
    changed, the hook deletes the ones that wait from its database before the next list is asked for, which `EncoreStore` does when the App Store opens.
    Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The
@@ -33,8 +37,10 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
    here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. A purchase
    that iOS sends again after the payment sheet is composed anew and passes the same place (`hookRetry`, 0.6.3). The waiting
-   updates are also deleted when an app is not patched any more. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
-   "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 27.2 as before.
+   updates are also deleted when an app is not patched any more, and by `encore-patch restore-all` when the package is removed, because nothing takes them back after that. `appstored` of iOS 15 and 16 works like this.
+   iOS 17's has the same classes (read from 17.2.1), with two differences that were missed until 0.6.14: whether the newer kind of request is used, which cannot be split,
+   is asked of an object and kept, so the hook answers no for good; and the App Store asks for a new list through `LibraryService`. Its AppleMediaServices sends requests through
+   methods with an `activity:` (`hookActivity`, 0.6.15); before that the mark of the second request was not looked at, and all apps were asked for as iOS 27.2 there. If the classes are missing, the log says "the list of updates cannot be asked for in two parts".
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
 2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
@@ -65,10 +71,13 @@ encore-patch restore <bundle id>   put the App Store files back and leave the ap
 Apps that were here already are not patched by themselves: those on the phone when a version with this list first runs (also after an update from
 0.5.7, or when the package was removed and installed again), and those installed later that run without a patch. `encore-patch` keeps them in
 `here.plist` in its state folder (`look` in `main.mm`). One leaves the list when it is patched by hand ("Patch", or "Patch Anyway"), or
-when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. A new app stays new until it is patched, so a patch
-that was cut off or failed is tried again.
+when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. That it was left alone ("Don't Patch This App") and the
+tries that failed are forgotten with it. A new app stays new until it is patched, so a patch that was cut off or failed is tried again.
 
-"Apps You Can Patch" in the control app's list of updates has those that run here and whose latest version needs a newer iOS. The daemon does not know
+"Apps You Can Patch" in the control app's list of updates has those that are not patched and whose latest version needs a newer iOS, up to the one the App Store
+is told. Whether an app runs here without a patch is noted by `encore-patch` (`runs` in `versions.plist`), with each look: the iOS that its Info.plist asks for is
+no answer, and can be another one for the same version. One that does not run here is patched from then on when it is picked. With App Store compatibility off
+there is no list. `tweak/tests/newer_list.py` runs the list itself with a made-up App Store. The daemon does not know
 of these versions, so the app looks all of them up in Apple's public list, in the App Store that each is from (`front` in `versions.plist`). Picking
 one asks for `want`: it is marked in `here.plist` and is in `patched.plist` from then on, so the App Store delivers the version for the newer iOS, and it
 is patched when it is there. `unwant` takes that back. If an unpatched app that was not picked is updated to a version for a newer iOS after all, by an update that was under way or on an iOS
@@ -79,7 +88,7 @@ The control app does the same: tap an app in its list to patch it, to update its
 alone ("Don't Patch This App", for one that works on iOS 16 although it asks for a newer version). It leaves a file named after the app in
 `/private/var/tmp/encore-choices`, with `adapt`, `leave`, `discard` or `libraries` in it (or `clean`, `clear-logs`), and launchd starts
 `encore-patch auto`. That says what there is in `status.plist`, what it is doing in `working.plist` and how a request ended in `result.plist`,
-all in its state folder. While `.manual` is in the folder of requests, patched apps are only updated when that is asked for.
+all in its state folder. While `patches.manual` is in the folder of settings, patched apps are only updated when that is asked for.
 
 The log names, for each program, the functions that got a stand-in which returns zero (`stand-in:`) and what nothing provides (`nothing provides:`). The
 second kind is NULL in the app: when one ends at address 0, look there first. Strava's crash (issue 128) was in that list.
@@ -331,8 +340,7 @@ Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) 
 It works on a copy, which is deleted afterwards. What another app hands over is in the control app's `Documents/Inbox`; iOS lets it read that only
 if its program is signed with the bundle identifier (`tweak/app/build_app.sh`). An app that was left alone before is patched again. That an app installs does not mean
 that it opens: apps for iOS 26 count on parts of SwiftUI that the library for iOS 16 does not have. The one for iOS 17 has the most used
-of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`): glass is a blurred material there, and what only tunes the bars of iOS 26 does
-nothing. `tweak/tests/ipa_files.py` checks the reading.
+of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`). Liquid Glass and the bars of iOS 27 are in [GLASS.md](GLASS.md). `tweak/tests/ipa_files.py` checks the reading.
 
 ## Keeping IPAs in Documents/Encore-Lite
 

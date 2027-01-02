@@ -1,6 +1,6 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
-//   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
+//   App Store compatibility   the switch EncoreInstaller asks (Settings.h): while it is off the phone reports its real iOS
 //   Keep decrypted original IPA   on by default: while the file kKeepDecryptedFile exists, encore-patch keeps no decrypted copy of the App Store files
 //   Original decrypted IPAs   the decrypted originals encore-patch kept in Documents/Encore-Lite/Decrypted, shared or deleted one by one
 //   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
@@ -17,7 +17,7 @@
 #import "../DecryptDayMode.h"
 #import "../KeepDecrypted.h"
 #import "../Capabilities.h"
-#import "../PatchedApps.h"
+#import "../Settings.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
@@ -36,7 +36,7 @@
 #include <objc/message.h>
 
 
-static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
+static NSString *const kExports = @"/private/var/tmp/encore-exports";       // exportApp in patcher/main.mm
 static NSString *const kKeepDecryptedFile = @"/private/var/tmp/encore-keep-decrypted.off";       // KeepDecrypted.h
 // What the user keeps in Documents/Encore-Lite (patcher/main.mm writes it, owned by mobile like this app).
 static NSString *const kDecryptedExports = @"/private/var/mobile/Documents/Encore-Lite/Decrypted";
@@ -131,8 +131,7 @@ static void askForList(void) {
 
 // While this file exists encore-patch leaves patched apps as they are until asked (kManual there). It watches the folder, so a change
 // starts it.
-static NSString *manualFile(void) { return [kChoices stringByAppendingPathComponent:@".manual"]; }
-static BOOL updatesByItself(void) { return access(manualFile().fileSystemRepresentation, F_OK) != 0; }
+static BOOL updatesByItself(void) { return !ELIsOff(ELSettingFile(EL_PATCHES_MANUAL), EL_PATCHES_MANUAL_OLDER, EL_PATCHES_AUTO_ASKED); }
 
 // Takes the requests that have ended out of `asked`, and says why the last of them failed. nil if none ended, "" without a failure.
 static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
@@ -192,8 +191,7 @@ static BOOL allowNetwork(void) {
 
 // ---- App Store compatibility ------------------------------------------------
 
-static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
-static BOOL reportsNewer(void) { return !there(kOffFile); }
+static BOOL reportsNewer(void) { return !ELStoreIsOff(); }
 static BOOL hasDecryptDay(void) { return EL_DECRYPT_DAY_AVAILABLE && ELCapabilityEnabled(ELCapStore); }
 static NSString *decryptDayName(void) { return ELDecryptDayOn() ? @"on" : @"off"; }       // for the logs
 static NSString *setDecryptDay(BOOL on) {
@@ -209,10 +207,29 @@ static NSString *setDecryptDay(BOOL on) {
     if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
     return nil;
 }
-// The switches are on without their file.
-static NSString *setSwitch(NSString *file, BOOL on) {
-    if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
-    int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+// The switches are on without their file, in either place. Where the sandbox refuses the folder that lasts, the wish is left in /private/var/tmp (Settings.h).
+static NSString *setSwitch(NSString *name, const char *older, const char *asked, BOOL on) {
+    const char *file = ELSettingFile(name).fileSystemRepresentation; int fd = -1;
+    mkdir(kChoices.fileSystemRepresentation, 0777);         // two of them are in there
+    if (on) {
+        BOOL there = unlink(file) && errno != ENOENT; there |= unlink(older) && errno != ENOENT;
+        if (!there) { unlink(asked); askForList(); return nil; }
+        fd = open(asked, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+    } else {
+        if (unlink(asked) && errno != ENOENT) return @(strerror(errno));
+        fd = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+        if (fd < 0) fd = open(older, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+    }
+    if (fd < 0) return @(strerror(errno));
+    close(fd); askForList(); return nil;            // encore-patch starts, and makes it last
+}
+
+// "Keep decrypted original IPA" (KeepDecrypted.h): its file lives in /private/var/tmp, which the control app may write even where the
+// sandbox is enforced (as in 0.7.1), so no wish file is needed. The file being there means off, and "on" removes it.
+static NSString *setKeepDecrypted(BOOL on) {
+    const char *file = kKeepDecryptedFile.fileSystemRepresentation;
+    if (on) return unlink(file) && errno != ENOENT ? @(strerror(errno)) : nil;
+    int fd = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
     if (fd < 0) return @(strerror(errno));
     close(fd); return nil;
 }
@@ -409,7 +426,7 @@ static NSURL *exportLogs(void) {
     [summary appendString:stateAccess()];
     add(@"/private/var/tmp/encore-launch.plist", @"state");
     add(stateFile(@"decrypting.log"), @"logs");
-    for (NSString *name in @[@"status.plist", @"working.plist", @"result.plist", @"failures.plist", @"skip.plist"]) add(stateFile(name), @"state");
+    for (NSString *name in @[@"status.plist", @"working.plist", @"result.plist", @"failures.plist", @"skip.plist", @"here.plist", @"versions.plist"]) add(stateFile(name), @"state");
     NSData *failed = failedInstalls();
     [summary appendFormat:@"Installer log: %@\n", access([kInstaller stringByAppendingPathComponent:@"mobile_installation.log.0"].fileSystemRepresentation, R_OK) ? @(strerror(errno)) : failed ? @"has failed installs" : @"no failed installs"];
     if (failed) [zip add:@"logs/failed-installs.log" data:failed];
@@ -917,6 +934,7 @@ static UIImage *iconOf(NSString *identifier) {
 // ---- installed apps with a version for a newer iOS ----------------------------
 
 static NSString *const kNewerChanged = @"EncoreNewerChanged";
+static NSString *const kNewestStore = @"27.2";          // what the App Store is told (kVersion in EncoreInstaller.m): it offers nothing that needs more
 static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     NSArray<NSString *> *a = [one componentsSeparatedByString:@"."], *b = [two componentsSeparatedByString:@"."];
     for (NSUInteger i = 0; i < MAX(a.count, b.count); i++) {
@@ -940,7 +958,9 @@ static BOOL isRelease(NSDictionary *now, NSString *offered) {
 // The apps that were here already, as encore-patch keeps them (hereAlready in patcher/main.mm). 2: picked in the list of updates.
 static NSDictionary *hereAlready(void) { return [NSDictionary dictionaryWithContentsOfFile:stateFile(@"here.plist")]; }
 static BOOL picked(NSDictionary *here, NSString *identifier) { return [here[identifier] intValue] == 2; }
+// Without a patch, as encore-patch notes it: an app can ask for a newer iOS than it needs, and then the iOS it asks for is no answer (Surest).
 static BOOL runsHere(NSDictionary *note) {
+    if (note[@"now"][@"runs"]) return [note[@"now"][@"runs"] boolValue];
     NSString *minimum = text(note[@"now"][@"minimum"]);
     return minimum.length && compareVersions(minimum, UIDevice.currentDevice.systemVersion) != NSOrderedDescending;
 }
@@ -950,15 +970,17 @@ static BOOL runsHere(NSDictionary *note) {
 // Nothing is installed by this. The daemon is asked for a fresh list first: its own can be months old.
 @interface NewerVersions : NSObject
 @property (nonatomic, readonly) NSArray<NSDictionary *> *apps;      // patched ones: id, name, version, minimum, track; nil before the first answer
-@property (nonatomic, readonly) NSArray<NSDictionary *> *others;    // the same for those that run here without a patch
+@property (nonatomic, readonly) NSArray<NSDictionary *> *others;    // the same for those that are not patched, most of which run here as they are
 @property (nonatomic, readonly) BOOL loading;
 @property (nonatomic, readonly) NSString *error;
 + (instancetype)shared;
 - (void)load:(BOOL)again;
+- (void)forget;                 // what was found with the switch the other way
 @end
 @implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; }
 // Without what was updated since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
 - (NSArray<NSDictionary *> *)apps {
+    if (!reportsNewer()) return nil;
     NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")]; NSArray *patched = ELPatchedApps(); NSDictionary *here = hereAlready();
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
         NSDictionary *now = notes[app[@"id"]][@"now"];
@@ -966,9 +988,10 @@ static BOOL runsHere(NSDictionary *note) {
     }]];
 }
 - (NSArray<NSDictionary *> *)others {
+    if (!reportsNewer()) return nil;
     NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")], *here = hereAlready(); NSArray *patched = ELPatchedApps();
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
-        return (picked(here, app[@"id"]) || ![patched containsObject:app[@"id"]]) && runsHere(notes[app[@"id"]]) && !isRelease(notes[app[@"id"]][@"now"], app[@"version"])
+        return (picked(here, app[@"id"]) || ![patched containsObject:app[@"id"]]) && text(notes[app[@"id"]][@"now"][@"version"]).length && !isRelease(notes[app[@"id"]][@"now"], app[@"version"])
             && compareVersions(text(notes[app[@"id"]][@"now"][@"version"]), app[@"version"]) == NSOrderedAscending;
     }]];
 }
@@ -982,6 +1005,7 @@ static BOOL runsHere(NSDictionary *note) {
         [self changed];
     });
 }
+- (void)forget { _apps = nil; _when = nil; }
 - (void)load:(BOOL)again {
     if (!again && (_loading || (_when && _when.timeIntervalSinceNow > -1800))) return;
     dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
@@ -1013,11 +1037,16 @@ static BOOL runsHere(NSDictionary *note) {
         if (!byCountry[code]) byCountry[code] = [NSMutableArray array];
         [byCountry[code] addObject:track]; installed[track] = identifier;
     }
-    // By the number of the App Store that an app is from, as iOS noted it.
+    // By the number of the App Store that an app is from, as iOS noted it. Without one, the App Store that most of the others are from.
     NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")], *names = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"names.plist")];
+    NSArray *patched = ELPatchedApps(); NSCountedSet *fronts = [NSCountedSet set]; NSString *usual = nil;
+    for (NSString *identifier in names) { NSString *front = text(notes[identifier][@"front"]); if (front.longLongValue > 0) [fronts addObject:front]; }
+    for (NSString *front in fronts) if (!usual || [fronts countForObject:front] > [fronts countForObject:usual]) usual = front;
     if (reportsNewer()) for (NSString *identifier in names) {
         NSString *track = text(notes[identifier][@"track"]), *front = text(notes[identifier][@"front"]);
-        if (track.longLongValue <= 0 || front.longLongValue <= 0 || installed[track] || !runsHere(notes[identifier])) continue;
+        if (front.longLongValue <= 0) front = usual ?: @"us";
+        // The daemon knows the updates of patched ones.
+        if (track.longLongValue <= 0 || installed[track] || (!runsHere(notes[identifier]) && [patched containsObject:identifier])) continue;
         if (!byCountry[front]) byCountry[front] = [NSMutableArray array];
         [byCountry[front] addObject:track]; installed[track] = identifier;
     }
@@ -1037,7 +1066,7 @@ static BOOL runsHere(NSDictionary *note) {
                 for (NSDictionary *app in results) {
                     if (![app isKindOfClass:NSDictionary.class]) continue;
                     NSString *track = [NSString stringWithFormat:@"%@", app[@"trackId"]], *minimum = text(app[@"minimumOsVersion"]);
-                    if (!installed[track] || !minimum.length || minimum.integerValue >= 26 || compareVersions(minimum, system) != NSOrderedDescending) continue;
+                    if (!installed[track] || !minimum.length || compareVersions(minimum, kNewestStore) == NSOrderedDescending || compareVersions(minimum, system) != NSOrderedDescending) continue;
                     [found addObject:@{@"id": installed[track], @"track": track, @"name": text(app[@"trackName"]), @"version": text(app[@"version"]), @"minimum": minimum}];
                 }
             }
@@ -1086,7 +1115,8 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
         NSDictionary *app = _apps[at.row], *last = app[@"before"][0];
         content.text = text(app[@"name"]); content.secondaryText = [NSString stringWithFormat:EL(@"versions.row"), last[@"version"], app[@"now"][@"version"], dayOf(last[@"until"])];
         content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-        content.image = iconOf(app[@"id"]);
+        // Asked for one that is deleted, iOS draws an empty icon and keeps that for when the app is back.
+        content.image = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"names.plist")][app[@"id"]] ? iconOf(app[@"id"]) : noIcon();
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -1207,7 +1237,7 @@ static NSArray<NSDictionary *> *decryptedExports(void) {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration]; NSArray *apps = [self in:at.section];
     if (!apps.count) {
-        content.text = NewerVersions.shared.loading ? EL(@"newer.loading") : apps ? EL(@"newer.none") : EL(@"newer.failed");
+        content.text = !reportsNewer() ? EL(@"store.off") : NewerVersions.shared.loading ? EL(@"newer.loading") : apps ? EL(@"newer.none") : EL(@"newer.failed");
         content.textProperties.color = UIColor.secondaryLabelColor; cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else {
         NSDictionary *app = apps[at.row];
@@ -1248,14 +1278,15 @@ static NSArray<NSDictionary *> *decryptedExports(void) {
     NSString *error = ask(app[@"id"], action);
     if (error) { [self say:EL(@"error.request") because:error]; return; }
     _waiting = app[@"id"]; [self changed];
-    [self openStore:app when:[action isEqual:@"want"] tries:60];
+    [self openStore:app when:![action isEqual:@"unwant"] tries:60];
 }
 - (void)choose:(NSDictionary *)app {
-    const BOOL already = picked(_here, app[@"id"]);
+    // One that was left alone and does not run without a patch: from now on it is patched, or the App Store would bring the version for this iOS.
+    const BOOL already = picked(_here, app[@"id"]), runs = runsHere(_notes[app[@"id"]]);
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:already ? EL(@"newer.ask") : EL(@"others.ask"), app[@"name"]]
-        message:[NSString stringWithFormat:EL(@"others.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:runs ? EL(@"others.warning") : EL(@"newer.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:already ? EL(@"newer.open") : EL(@"others.yes") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        if (already) [self openStore:app]; else [self request:@"want" for:app];
+        if (already) [self openStore:app]; else [self request:runs ? @"want" : @"adapt" for:app];
     }]];
     if (already) [alert addAction:[UIAlertAction actionWithTitle:EL(@"others.undo") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self request:@"unwant" for:app]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -1430,8 +1461,9 @@ static NSString *const kClear = @"logs";    // a request without an app
     [[self front] presentViewController:alert animated:YES completion:nil];
 }
 - (void)switched {
-    NSString *error = setSwitch(kOffFile, _switch.on);
+    NSString *error = setSwitch(EL_STORE_OFF, EL_STORE_OFF_OLDER, EL_STORE_ON_ASKED, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
+    [NewerVersions.shared forget];
     [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
     [self reload];
 }
@@ -1580,12 +1612,12 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)switchedHiding { [NSUserDefaults.standardUserDefaults setBool:!_hide.on forKey:kShowNative]; }
 - (void)switchedUpdates {
-    NSString *error = setSwitch(manualFile(), _updates.on);
+    NSString *error = setSwitch(EL_PATCHES_MANUAL, EL_PATCHES_MANUAL_OLDER, EL_PATCHES_AUTO_ASKED, _updates.on);
     if (error) { [_updates setOn:updatesByItself() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self reload];
 }
 - (void)switchedKeepDecrypted {
-    NSString *error = setSwitch(kKeepDecryptedFile, _keep.on);
+    NSString *error = setKeepDecrypted(_keep.on);
     if (error) { [_keep setOn:ELKeepDecryptedOn() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self reload];
 }

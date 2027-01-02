@@ -1,0 +1,373 @@
+#pragma once
+
+// iOS 27, 24B156. scripts/check_reference.py verifies these against the arm64e cache.
+// Spring response is period in seconds. It is not an animation completion time.
+#define G16_LIFT_RESPONSE 0.27
+#define G16_LIFT_DAMPING 0.625
+#define G16_LIFT_IMPULSE 0.032
+#define G16_RELEASE_RESPONSE 0.5
+#define G16_RELEASE_DAMPING 0.7
+#define G16_RELEASE_IMPULSE 0.016
+#define G16_LARGE_RESPONSE 0.25
+#define G16_LARGE_DAMPING 1.0
+#define G16_HANG_TIME 0.22
+#define G16_LIFTED_DISPLACEMENT 9.0
+#define G16_IDLE_DISPLACEMENT 50.0
+#define G16_IDLE_BLUR 6.0
+#define G16_INNER_SHADOW_RADIUS 3.0
+#define G16_INNER_SHADOW_OPACITY 0.06
+#define G16_INNER_SHADOW_Y 7.0
+#define G16_CONTENT_DISPLACEMENT -17.5
+#define G16_MENU_RADIUS 32.0
+#define G16_MENU_MAX_HEIGHT 520.0
+#define G16_SEGMENT_INSET 4.0
+#define G16_PLAIN_SEGMENT_INSET 2.0
+#define G16_SEGMENT_HEIGHT 48.0
+#define G16_DATE_PLATTER_RADIUS 28.0
+#define G16_TOOLBAR_HEIGHT 44.0
+#define G16_NAV_HEIGHT 50.0
+#define G16_BUTTON_EDGE 4.0
+#define G16_BACK_LEADING 7.0
+#define G16_BACK_TRAILING 8.0
+#define G16_TAB_MIN_EDGE 10.0
+#define G16_SEARCH_HEIGHT 30.0
+#define G16_SEARCH_PADDING 11.5
+#define G16_SEARCH_SPACING 3.0
+#define G16_FLOATING_DOCK_MARGIN 8.0
+
+// Floating tab bar configuration and morphTargetSpringBehavior, build 24B156.
+#define G16_TAB_HEIGHT 62.0
+#define G16_TAB_SELECTION_HEIGHT 54.0
+#define G16_TAB_MARGIN 21.0
+#define G16_TAB_RESPONSE 0.3
+#define G16_TAB_DAMPING 0.8
+
+// Measurements from 375 x 812 point frames. These vary with the device and layout.
+#define G16_PHONE_REFERENCE_WIDTH 375.0
+// Optical correction measured from the four- and five-item selection contours.
+#define G16_PHONE_LENS_OFFSET (1.0 / 3.0)
+#define G16_PHONE_TAB_BOTTOM 21.0
+#define G16_HOME_BAR_HEIGHT 83.0 // the bars at the bottom keep the height they have elsewhere on a phone with a home button
+#define G16_PHONE_TAB_END_PADDING 10.0
+#define G16_PHONE_DOCK_HEIGHT 93.0
+#define G16_PHONE_DOCK_MARGIN 10.0
+#define G16_PHONE_DOCK_RADIUS 32.0
+#define G16_PHONE_ICON_SIZE 64.0
+#define G16_PHONE_QUICK_ACTION 58.0
+#define G16_PHONE_BUTTON 44.0
+
+// Additional 24B156 menu and alert layout values.
+#define G16_MENU_SECTION_Y 10.0
+#define G16_MENU_SEPARATOR_X 24.0
+#define G16_MENU_SEPARATOR_HEIGHT 1.0
+#define G16_MENU_ROW_SEPARATOR 0.0
+#define G16_ALERT_GAP 8.0
+#define G16_ALERT_MIN_HEIGHT 44.0
+
+// 24B156 glass visual styles for standard text sizes.
+#define G16_ALERT_MAX_WIDTH 320.0
+#define G16_ALERT_RADIUS 34.0
+#define G16_ALERT_ACTION_HEIGHT 48.0
+#define G16_SHEET_ACTION_HEIGHT 48.0
+#define G16_ALERT_SEQUENCE_INSET 16.0
+#define G16_ALERT_ACTION_SPACING 8.0
+#define G16_SHEET_DISMISS_GAP 8.0
+#define G16_ALERT_IMAGE_X 12.0
+#define G16_ALERT_IMAGE_Y 6.0
+#define G16_ALERT_HEADER_GAP 8.0
+#define G16_ALERT_GROUP_MARGIN 0.0
+#define G16_ALERT_ITEMS_MARGIN 0.0
+#define G16_ALERT_LABEL_INSET 30.0
+#define G16_ALERT_TITLE_TOP 18.0
+#define G16_ALERT_TEXTFIELD_MARGIN 15.0
+#define G16_ALERT_FIELD_GAP 20.0
+#define G16_ALERT_ACTION_MARGIN 12.0
+#define G16_ALERT_DURATION 0.404
+#define G16_SHEET_HEADER_GAP 8.0
+#define G16_SHEET_DURATION 0.404
+#define G16_MENU_TITLE_TOP 20.0
+#define G16_MENU_TITLE_BOTTOM 8.0
+#define G16_MENU_TITLE_X 24.0
+#define G16_MENU_HEADER_TOP 12.0
+#define G16_MENU_HEADER_BOTTOM 16.0
+#define G16_MENU_ICON_BOX 40.0
+#define G16_MENU_ICON_MAX 36.0
+#define G16_MENU_ICON_OFFSET -8.0
+#define G16_MENU_PADDING 28.0
+#define G16_MENU_SPACING 4.0
+#define G16_MENU_INDENT 15.0
+#define G16_MENU_FIRST_BASELINE 27.0
+#define G16_MENU_LINE_HEIGHT 19.0
+#define G16_MENU_LAST_BASELINE 15.0
+#define G16_MENU_SUBTITLE_BOTTOM 14.0
+#define G16_MENU_HIGHLIGHT_X 10.0
+#define G16_MENU_MEDIUM_FIRST 41.0
+#define G16_MENU_MEDIUM_LAST 21.0
+#define G16_MENU_MEDIUM_LINE 15.0
+#define G16_MENU_MEDIUM_MARGIN 2.0
+#define G16_MENU_COMPACT_INSET 8.0
+#define G16_MENU_MIN_SCALE 1.0
+#define G16_SLIDER_HEIGHT 34.0
+#define G16_SLIDER_IMAGE_GAP 11.0
+
+// Horizontal samples at 375 pt, measured separately for four and five tabs.
+#define G16_PHONE_FOUR_TAB_END_PADDING 8.5
+#define G16_PHONE_TAB_ICON_Y 24.5
+#define G16_PHONE_TAB_TITLE_Y 45.0
+#define G16_PHONE_TITLE_TRACKING -0.24
+#define G16_PHONE_DENSE_TITLE_TRACKING -0.36
+#define G16_PHONE_TAB_BADGE_X 21.0
+#define G16_PHONE_TAB_BADGE_Y 15.5
+
+// UISwitchModernVisualElement in the glass configuration.
+#define G16_SWITCH_WIDTH 63.0
+#define G16_SWITCH_HEIGHT 28.0
+#define G16_SWITCH_CENTER_Y 14.0
+#define G16_SWITCH_LEADING 20.5
+#define G16_SWITCH_TRAILING 42.5
+#define G16_THUMB_WIDTH 37.0
+#define G16_THUMB_HEIGHT 24.0
+#define G16_THUMB_LIFT_WIDTH 58.0
+#define G16_THUMB_LIFT_HEIGHT 38.333333333333336
+#define G16_THUMB_OVERSHOOT 12.0
+#define G16_THUMB_RESISTANCE 0.55
+
+// Notification swipe controls and Control Center button diameters, 24B156.
+#define G16_SWIPE_ACTION_RADIUS 23.5
+#define G16_SUMMARY_ACTION_RADIUS 23.5
+#define G16_CC_BUTTON_RADIUS_RATIO 0.5
+#define G16_TAB_TITLE_SIZE 10.0
+
+// _UIGrabber and the color-adaptive iPhone key shape in 24B156.
+#define G16_GRABBER_WIDTH 60.0
+#define G16_GRABBER_HEIGHT 4.0
+#define G16_KEY_RADIUS 8.0
+#define G16_DATE_INPUT_RADIUS 8.0
+
+// Dynamic swipe actions and the standard fallback style in 24B156.
+#define G16_SWIPE_BUTTON_WIDTH 74.0
+#define G16_SWIPE_MAX_WIDTH 120.0
+#define G16_SWIPE_MIN_FONT 11.0
+#define G16_SWIPE_MAX_FONT 15.0
+#define G16_SWIPE_HORIZONTAL_PAD 6.0
+#define G16_SWIPE_ICON_SPACING 5.0
+#define G16_SWIPE_BUTTON_GAP 10.0
+#define G16_SWIPE_MAX_HEIGHT 88.0
+#define G16_SWIPE_SYMBOL_SIZE 18.0
+#define G16_SWIPE_HEIGHT_DELTA -8.0
+#define G16_SWIPE_ICON_LIMIT 50.0
+
+// Horizontal edit menu and paging controls, 24B156.
+#define G16_EDIT_MAX_WIDTH 500.0
+#define G16_EDIT_SECTION_X 4.0
+#define G16_EDIT_ARROW 0.0
+#define G16_EDIT_SOURCE_GAP 15.0
+#define G16_EDIT_SEPARATOR_Y 13.0
+#define G16_EDIT_CELL_X 16.0
+#define G16_EDIT_CELL_Y 13.0
+#define G16_EDIT_HIGHLIGHT_Y 4.0
+#define G16_EDIT_PAGE_X 14.0
+#define G16_EDIT_PAGE_Y 9.0
+#define G16_EDIT_PAGE_OFFSET 4.0
+#define G16_EDIT_PAGE_OVERLAP 2.0
+#define G16_EDIT_PAGE_VISIBILITY 1.5
+
+// Search field to cancellation button, standard and compact configurations.
+#define G16_SEARCH_CANCEL_GAP 11.0
+#define G16_SEARCH_CANCEL_COMPACT_GAP 8.0
+// Phone capture measurements of the field and accessory alignment.
+#define G16_PHONE_SEARCH_MARGIN 20.0
+#define G16_PHONE_SEARCH_TEXT_X 40.0
+#define G16_PHONE_SEARCH_ICON_X 22.0
+#define G16_PHONE_SEARCH_CLEAR_X 25.0
+#define G16_PHONE_SEARCH_CROSS 16.0
+
+// SpringBoard and notification defaults. Expanded modules vary by display
+// configuration. Only the generic fallback is used for unmatched hardware.
+#define G16_FOLDER_RADIUS 38.0
+#define G16_ICON_DEFAULT_RADIUS 20.0
+#define G16_PL_GLYPH_RATIO 0.5
+#define G16_NC_COALESCE_RATIO 0.5
+#define G16_NC_TOGGLE_RATIO 0.5
+#define G16_CC_MULTI_CELL_RATIO 0.2
+#define G16_CC_EXPANDED_FALLBACK 38.0
+#define G16_CC_SLIDER_NARROW_RADIUS 61.5
+#define G16_CC_SLIDER_FALLBACK_RADIUS 67.5
+
+// Music accessory in the 375 x 812 phone reference. These are measured
+// positions within the 333 pt capsule, independent of the tab count.
+#define G16_PHONE_PLAYER_HEIGHT 48.0
+#define G16_PHONE_PLAYER_GAP 8.0
+#define G16_PHONE_PLAYER_ART 30.0
+#define G16_PHONE_PLAYER_ART_INSET 16.0
+#define G16_PHONE_PLAYER_TITLE_INSET 54.25
+#define G16_PHONE_PLAYER_TITLE_SIZE 12.875
+#define G16_PHONE_PLAYER_TITLE_WEIGHT 0.15
+#define G16_PHONE_PLAYER_PLAY_SIZE 14.4
+#define G16_PHONE_PLAYER_SKIP_SIZE 14.8
+#define G16_PHONE_PLAYER_SKIP_INSET 29.0
+#define G16_PHONE_PLAYER_BUTTON_STEP 44.0
+
+// 24B156 SBElasticHUDSettings, SBRingerVolumeSliderView and CCUIMenuModuleItemView.
+#define G16_HUD_P1_WIDTH 47.0
+#define G16_HUD_P2_WIDTH 7.0
+#define G16_HUD_P3_WIDTH 58.0
+#define G16_HUD_P1_HEIGHT 148.0
+#define G16_HUD_P2_HEIGHT 134.0
+#define G16_HUD_P3_HEIGHT 170.0
+#define G16_HUD_L1_WIDTH 209.0
+#define G16_HUD_L2_WIDTH 238.0
+#define G16_HUD_L3_WIDTH 260.0
+#define G16_HUD_L1_HEIGHT 32.0
+#define G16_HUD_L2_HEIGHT 5.0
+#define G16_HUD_L3_HEIGHT 37.0
+#define G16_HUD_CORNER_RATIO 0.5
+#define G16_HUD_TOP 10.0
+#define G16_HUD_TOP_HIDDEN 40.0
+#define G16_HUD_LEADING 10.0
+#define G16_HUD_LEADING_HIDDEN 50.0
+#define G16_HUD_DIMMING 0.18000000715255737
+#define G16_HUD_LEGIBILITY 0.11999999731779099
+#define G16_HUD_DISMISSAL 1.0
+#define G16_HUD_LABEL_PADDING 15.0
+#define G16_HUD_TRANSITION_DAMPING 1.0
+#define G16_HUD_TRANSITION_RESPONSE 0.408
+#define G16_HUD_POSITION_DAMPING 0.92
+#define G16_HUD_POSITION_RESPONSE 0.5
+#define G16_RINGER_FILL_MIN 0.0625
+#define G16_RINGER_CORNER_RATIO 0.5
+#define G16_CC_MENU_HEIGHT 52.0
+#define G16_CC_MENU_TITLE_TOP 30.0
+#define G16_CC_MENU_TITLE_BOTTOM 22.0
+#define G16_CC_MENU_DETAIL_TOP 23.0
+#define G16_CC_MENU_DETAIL_BOTTOM 29.0
+#define G16_CC_MENU_SIMPLE_INSET 20.0
+#define G16_CC_MENU_ICON_INSET 45.0
+#define G16_CC_MENU_DEEP_INSET 64.0
+#define G16_CC_MENU_TRAILING_INSET 100.0
+#define G16_CC_MENU_SEPARATOR 1.0
+
+// CCUIHeaderPocketView, phone branch. The origin depends on host insets.
+#define G16_CC_HEADER_PADDING 14.0
+#define G16_CC_HEADER_OFFSET -7.0
+#define G16_CC_HEADER_ADJUST 6.0
+#define G16_CC_HEADER_SIDE 5.0
+
+// Total padding along and across the page indicator axis, 24B156.
+#define G16_PAGE_MAIN_PADDING 28.0
+#define G16_PAGE_CROSS_PADDING 16.0
+#define G16_PAGE_INTRINSIC_COUNT 8
+
+// Shared inset-grouped table and collection section radius.
+#define G16_GROUP_RADIUS 26.0
+
+// CCUIContinuousSliderView glyph center and expanded module menus.
+#define G16_CC_SLIDER_VERTICAL 0.5
+#define G16_CC_SLIDER_LEADING 0.65
+#define G16_CC_SLIDER_RTL -0.65
+#define G16_CC_SLIDER_CROSS 0.5
+#define G16_CC_MENU_HEADER_DELTA -20.0
+#define G16_CC_MENU_HEADER_SEPARATOR 1.0
+
+// PlatterKit pill heights by preferred content size and line arrangement.
+#define G16_PILL_DEFAULT 50.0
+#define G16_PILL_XL_WRAP 56.0
+#define G16_PILL_XL_MULTI 58.0
+#define G16_PILL_XXL_TALL 62.0
+#define G16_PILL_XXXL_WRAP 65.0
+#define G16_PILL_XXXL_MULTI 68.0
+#define G16_PILL_AXM_WRAP 76.0
+#define G16_PILL_AXM_MULTI 78.0
+#define G16_PILL_AXL 53.0
+#define G16_PILL_AXL_WRAP 84.0
+#define G16_PILL_AXL_MULTI 88.0
+#define G16_PILL_AXXL 59.0
+#define G16_PILL_AXXL_WRAP 135.0
+#define G16_PILL_AXXL_MULTI 100.0
+#define G16_PILL_AXXXL 65.0
+#define G16_PILL_AXXXL_WRAP 153.0
+#define G16_PILL_AXXXL_MULTI 112.0
+#define G16_PILL_AX4L 73.0
+#define G16_PILL_AX4L_WRAP 223.0
+#define G16_PILL_AX4L_MULTI 128.0
+#define G16_PILL_ACCESSIBLE_RADIUS 20.0
+#define G16_PILL_RADIUS_RATIO 0.5
+
+// Compact context menus. Small rows and cascade offsets are inherited
+// from _UIContextMenuPlatformMetrics by the 24B156 glass style.
+#define G16_MENU_SMALL_FIRST 32.0
+#define G16_MENU_SMALL_LAST 19.666666666666668
+#define G16_MENU_SMALL_MARGIN 10.0
+#define G16_MENU_CASCADE_LEADING -5.0
+#define G16_MENU_CASCADE_TRAILING -11.0
+#define G16_MENU_CASCADE_Y 1.0
+#define G16_MENU_MEDIUM_CENTER 0.5
+#define G16_MENU_MEDIUM_SHAPE_Y 10.0
+#define G16_MENU_MEDIUM_SHAPE_X 2.0
+#define G16_MENU_SMALL_SHAPE_Y 10.0
+#define G16_MENU_SMALL_SHAPE_X 2.0
+#define G16_MENU_HEADER_LINES 20
+
+// CCUIPodLayoutView, 24B156. iOS 16 has no pod content metrics object.
+#define G16_POD_PADDING 28.0
+#define G16_POD_ADJUST -0.09
+#define G16_POD_HALF 0.5
+#define G16_POD_GAPS 3.0
+#define G16_POD_MINI 0.45
+#define G16_POD_STRIDE 0.55
+
+// Sheet geometry and standard phone action-sheet layout, 24B156.
+#define G16_SHEET_ATTACHED_TOP 38.0
+#define G16_SHEET_ATTACHED_BOTTOM 20.0
+#define G16_SHEET_FLOATING 32.0
+#define G16_SHEET_MAX_WIDTH 240.0
+#define G16_SHEET_INSET 16.0
+#define G16_SHEET_TITLE_OFFSET 18.0
+#define G16_SHEET_TITLE_BOTTOM 6.0
+#define G16_SHEET_MESSAGE_OFFSET 8.0
+#define G16_SHEET_LEGACY_INSET 8.0
+
+// CCUIGeometryProvider 24B156. Grid units round to points, gaps floor to pixels.
+#define G16_GRID_N41_EDGE 52.0
+#define G16_GRID_N41_GAP 9.0
+#define G16_GRID_N61_EDGE 62.0
+#define G16_GRID_N61_GAP 11.0
+#define G16_GRID_COLUMNS 4.0
+#define G16_GRID_RATIO 0.22058823529411764
+
+// 24B156 volume transitions, fluid slider and Control Center track limits.
+#define G16_HUD_BASE_SCALE 0.30000001192092896
+#define G16_HUD_DEFLATED_SCALE .75
+#define G16_HUD_COMPACT_STRETCH .182
+#define G16_HUD_INTERACTING_STRETCH .105
+#define G16_HUD_INITIAL_DAMPING .9
+#define G16_HUD_INITIAL_RESPONSE .8
+#define G16_HUD_INITIAL_POSITION_RESPONSE .4777
+#define G16_HUD_DEFLATE_RESPONSE 2.75
+#define G16_HUD_FINISH_RESPONSE .5
+#define G16_HUD_FINISH_POSITION_RESPONSE 1.0
+#define G16_HUD_FINISH_IMPULSE .12
+#define G16_HUD_GENERAL_RETURN .54439
+#define G16_HUD_COMPACT_RETURN 1.22487
+#define G16_TRACK_RESISTANCE .55
+#define G16_TRACK_DRIFT .27
+#define G16_TRACK_STRETCH 50.0
+#define G16_TRACK_SQUISH .92
+#define G16_TRACK_MIN_SQUISH 4.0
+#define G16_TRACK_PAN_RESPONSE .4
+#define G16_TRACK_PAN_DAMPING 1.0
+#define G16_TRACK_RELEASE_DAMPING .8
+#define G16_TRACK_RELEASE_RESPONSE .4
+#define G16_TRACK_GRID_LIMIT .775
+#define G16_TRACK_LENGTH_LIMIT .1
+
+// 24B156 discrete volume driver. Only the visual feedback uses these values.
+#define G16_TRACK_KEY_UP_VERTICAL 1.06
+#define G16_TRACK_KEY_DOWN_VERTICAL .92
+#define G16_TRACK_KEY_UP_HORIZONTAL 1.03
+#define G16_TRACK_KEY_DOWN_HORIZONTAL .96
+#define G16_TRACK_KEY_MIN_DURATION .25
+#define G16_TRACK_KEY_RESPONSE .3
+#define G16_TRACK_KEY_DAMPING 1.0
+#define G16_TRACK_KEY_SETTLE_RESPONSE .6
+#define G16_TRACK_KEY_SETTLE_DAMPING 1.0

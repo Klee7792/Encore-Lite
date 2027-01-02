@@ -114,7 +114,20 @@ private func collectToolbarItems(_ content: Any, into items: inout [(ToolbarItem
         return
     }
     guard isOurs else { return }
+    let first = items.count
     for child in children { collectToolbarItems(child.value, into: &items, depth: depth + 1) }
+    // sharedBackgroundVisibility(.hidden): no glass under these (tweak/ios17/compat/Glass17.swift, shims/controls27).
+    if children.contains(where: { $0.label == "hidden" && $0.value as? Bool == true }) {
+        for index in first..<items.count { items[index].1 = AnyView(items[index].1.background(EncoreBareMark())) }
+    }
+}
+private struct EncoreBareMark: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = ((NSClassFromString("EncoreNoBarGlass") as? UIView.Type) ?? UIView.self).init(frame: .zero)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 private func expandedBody<Item: ToolbarContent>(_ item: Item) -> Any? {

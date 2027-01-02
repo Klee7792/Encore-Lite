@@ -26,18 +26,20 @@ def check(architecture):
         postrm = archive.extractfile('./postrm').read().decode()
         assert archive.getmember('./preinst').mode == 0o755
     # Shell functions take precedence over commands in the jailbreak's PATH.
-    script = 'uname() { printf "%s\\n" "$RELEASE"; return "$STATUS"; }\n' + script
-    supported = ['22.0.0', '22.3.0', '22.6.0'] + (['23.0.0', '23.1.0', '23.2.0', '23.3.0'] if build.JAILBREAKS[architecture][2] else [])
+    script = 'uname() { printf "%s\\n" "$RELEASE"; return "$STATUS"; }\ngrep() { [ "$IOS" = 17.7 ]; }\n' + script
+    supported = ['22.0.0', '22.3.0', '22.6.0'] + (['23.0.0', '23.1.0', '23.2.0', '23.3.0', '23.6.0'] if build.JAILBREAKS[architecture][2] else [])
     supported = ['21.0.0', '21.1.0', '21.6.0'] + supported
     for release in ['', '20.6.0', '21.0.0', '21.1.0', '21.6.0', '22.0.0', '22.3.0', '22.6.0', '23.0.0', '23.1.0', '23.2.0', '23.3.0', '23.4.0', '23.6.0', '23.30.0', '24.1.0', '25.0.0', '26.0.0', '23.x']:
         for status in (0, 1):
             result = subprocess.run(['/bin/sh', '-c', script, 'preinst', 'install'],
-                                    env={'RELEASE': release, 'STATUS': str(status)}, capture_output=True, text=True)
+                                    env={'RELEASE': release, 'STATUS': str(status), 'IOS': '17.7'}, capture_output=True, text=True)
             accepted = status == 0 and release in supported
             assert result.returncode == (0 if accepted else 1), (architecture, release, status, result.stderr)
             if not accepted:
                 assert 'iOS 15' in result.stderr, result.stderr
                 assert (release if release and not status else 'Could not determine') in result.stderr, result.stderr
+    refused = subprocess.run(['/bin/sh', '-c', script, 'preinst', 'install'], env={'RELEASE': '23.6.0', 'STATUS': '0', 'IOS': '17.6'}, capture_output=True, text=True)
+    assert refused.returncode == 1 and 'This is iOS 17.6' in refused.stderr, refused
     stubs = ('uname() { printf "%s\\n" "$RELEASE"; }\nmkdir() { :; }\nrm() { echo "rm $*"; }\n'
              'launchctl() { echo "launchctl $*"; }\nkillall() { echo "killall $*"; }\nuicache() { echo "uicache $*"; }\n')
     root = build.JAILBREAKS[architecture][1]

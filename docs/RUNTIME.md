@@ -100,6 +100,11 @@ ones, so such apps cannot run on this phone.
 - A weak class reference the OS lacks (`_OBJC_CLASS_$_X`, in the GOT or `__objc_classrefs`) is bound to a placeholder
   class (`MissingClasses.m`) whose unimplemented messages answer zero. Before this, `@[ [X class], ... ]` threw on nil.
   (`__objc_classrefs` section names are exactly 16 characters: compare with `strncmp(..., 16)`.)
+- A class that an app mentions only in the name of a type (`[NewClass]?` that is passed on or described) has no such reference. It gets its
+  placeholder when that name is looked up (`NamedClasses.h`, `encore_name_classes`). Names of iOS itself and names put together at run time are
+  left alone. Not found: a class with the same name as a protocol earlier in the name (`NSObject`), which is then written as a reference to it.
+- A long SwiftUI environment no longer ends the app when it is let go (`PropertyListRelease.m`, from pull request 308 by ifyz): iOS 15 and 16 take one
+  element down inside of the other, and 16,000 of them are more than the main thread's stack holds. Test on a phone: `tests/mobile/PropertyListRelease.swift`.
 - `-registerForTraitChanges:withHandler:`, `-registerForTraitChanges:withTarget:action:` and
   `-unregisterForTraitChanges:` exist on views, view controllers, presentation controllers and window scenes
   (`TraitObserver.m`), next to the Swift spellings.
@@ -875,6 +880,7 @@ In the patcher:
 - **More notes in crash reports:** the reason of an Objective-C exception (`ExceptionNote.m`, iOS 15 and 16; iOS 17 has it by itself), and on iOS 15 the types of a forced cast that failed (`CastNote.c`).
 - **Not changed: predicates.** iOS 16 ends an app made with its SDK or a newer one when a predicate calls a method that is not on its list (issue 321). `_predicateSecurityAction` is called directly, not as a method,
   so it cannot be replaced without a hook in Foundation's code.
+
 ## What our fork adds
 
 - **Offload App in the control app: the sandbox did not let it reach InstallCoordination.** `demoteAppToPlaceholderWithBundleID:...`
@@ -883,9 +889,9 @@ In the patcher:
   installcoordinationd. The request `offload` now goes to `encore-patch` like the other actions (`serve`, `offloadApp`); the daemon runs
   without a sandbox and carries `com.apple.private.InstallCoordination.allowed`, and on success drops the app's patch record and failure
   entry (as `forget` did). The control app waits for the answer in `result.plist` and shows `uninstall.failed` with the reason if it failed.
-- **Test packages now sit on the released 0.6.12 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
+- **Test packages now sit on the released 0.7.1 package** (`RELEASED` in `scripts/pack_test_deb.py`): test packages replace only `encore-patch`
   and the control app, so fixes that live in the compatibility libraries (such as the iOS 15 conformance, layout and RootHide fixes of
-  0.6.9, and `InitialFlowLayout15.h` for CoolMarket, issue 266, plus the AVIF, shader, representable and ChatGPT fixes of 0.6.10 to 0.6.12) reach the phone. Since upstream 0.6.9 enabled `ELCapExport` on iOS 15,
+  0.6.9, and `InitialFlowLayout15.h` for CoolMarket, issue 266, plus the AVIF, shader, representable and ChatGPT fixes of 0.6.10 to 0.6.12, and the update-list, iOS 17, Liquid Glass and switch-storage work of 0.6.13 to 0.7.1) reach the phone. Since upstream 0.6.9 enabled `ELCapExport` on iOS 15,
   "Export Patched IPA" is available there too and goes into `Documents/Encore-Lite/Patched` like on the other versions.
 - **A repeated "restore original then adapt again" loop on iOS 15 (our merge, fixed).** When the 0.6.8 merge was made to compile, `NSString *adapter`
   in `automaticPass` was declared inside the loop instead of beside `settings`, shadowing the outer variable: `if (!settings)` then only set the

@@ -39,19 +39,6 @@ extension UIHostingController {
 }
 
 @available(iOS 16.0, *)
-public struct EncoreSharedBackgroundToolbarContent<Base: ToolbarContent>: ToolbarContent {
-    let base: Base
-    public var body: Base { return base }
-}
-
-@available(iOS 16.0, *)
-extension ToolbarContent {
-    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
-        EncoreSharedBackgroundToolbarContent(base: self)
-    }
-}
-
-@available(iOS 16.0, *)
 extension ToolbarContentBuilder {
     public static func buildEither<TrueContent: ToolbarContent, FalseContent: ToolbarContent>(first: TrueContent) -> _ConditionalContent<TrueContent, FalseContent> {
         _ConditionalContent(_storage: .trueContent(first))

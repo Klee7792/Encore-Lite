@@ -35,13 +35,22 @@ public struct UIImageReader {
 
 // MARK: Buttons of glass (iOS 26)
 
-// The closest looks that older systems have, in the shape of glass. Apps for iOS 26 call these without asking, and what a missing one
-// "returned" was read as a button's configuration (the Windows App, issue 6). As functions, they have the names Apple's have in the type.
-private func capsule(_ look: UIButton.Configuration) -> UIButton.Configuration { var look = look; look.cornerStyle = .capsule; return look }
-@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ") public func encoreGlassButton() -> UIButton.Configuration { capsule(.gray()) }
-@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ") public func encoreProminentGlassButton() -> UIButton.Configuration { capsule(.filled()) }
-@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ") public func encoreClearGlassButton() -> UIButton.Configuration { capsule(.plain()) }
-@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ") public func encoreProminentClearGlassButton() -> UIButton.Configuration { capsule(.tinted()) }
+// The glass is an effect of ours (shims/mobile/GlassEffects.m). Apps for iOS 26 call these without asking, and what a missing one "returned" was read as a button's
+// configuration (the Windows App, issue 6). As functions, they have the names Apple's have in the type.
+@_silgen_name("encoreGlassEffectMake") private func glassEffect(_ look: Int) -> Unmanaged<UIVisualEffect>
+private func glass(_ look: Int) -> UIButton.Configuration {
+    var it = UIButton.Configuration.gray()
+    it.background.backgroundColor = .clear
+    it.background.backgroundColorTransformer = nil
+    it.background.visualEffect = glassEffect(look).takeUnretainedValue()
+    it.cornerStyle = .capsule
+    it.baseForegroundColor = look & 2 != 0 ? .white : .label
+    return it
+}
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ") public func encoreGlassButton() -> UIButton.Configuration { glass(0) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ") public func encoreProminentGlassButton() -> UIButton.Configuration { glass(2) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ") public func encoreClearGlassButton() -> UIButton.Configuration { glass(1) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ") public func encoreProminentClearGlassButton() -> UIButton.Configuration { glass(3) }
 
 // MARK: List rows
 

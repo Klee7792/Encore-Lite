@@ -7,7 +7,7 @@
 A name is exported if the current SDK has it and iOS 17.0 has not (build/ios17/sdk.txt and ref/VERSION/have.txt), or if it is in FORCED. A source that
 declares a type iOS 17.0 has would give that type twice: DEDUPED ones lose the declaration (without_dups.py), others stop the build.
 """
-import hashlib, json, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -28,6 +28,8 @@ SWIFT = ['xcrun', 'swiftc', *mac_sdk.SWIFT, '-target', TARGET, '-O', '-wmo', '-e
          '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks', '-Xfrontend',
          '-disable-cross-import-overlays']
 CLANG = ['clang', '-target', TARGET, *mac_sdk.CLANG, '-O2', '-w', '-DENCORE_SYSTEM=17']
+os.environ['CLANG_MODULE_CACHE_PATH'] = str(ROOT / 'build/module-cache/ios17')        # why: scripts/build_mobile.py
+TITLE_ALIGNMENT = 'UINavigationItemTitleAlignment' in (Path(mac_sdk.SDK) / 'System/iOSSupport/System/Library/Frameworks/UIKit.framework/Headers/UINavigationItem.h').read_text()
 # name, sources, ABI module name (None: the names are given in the source), more flags
 MODULES = [
     ('EncoreConcurrency', ['subviews/Concurrency.swift'], None, []),
@@ -52,7 +54,7 @@ MODULES = [
     ('EncorePasskeys', ['missing/frameworks/Passkeys.swift'], 'AuthenticationServices', []),
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
-    ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
+    ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', [] if TITLE_ALIGNMENT else ['-DENCORE_TITLE_ALIGNMENT', '-import-objc-header', str(HERE / 'compat/Traits17.h')]),
     ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
@@ -99,6 +101,13 @@ MODULES = [
     ('EncoreSmall26', ['../tweak/ios17/compat/Small26.swift'], None, []),
     ('EncoreLineHeight', ['../tweak/ios17/compat/LineHeight26.swift'], 'CoreText', ['-enable-experimental-feature', 'ModuleSelector']),
 ]
+# iOS 17.4 and later have some of what these declare. salvage.py leaves those declarations out, and the system's are used.
+NEWER = tuple(map(int, VERSION.split('.'))) >= (17, 4)
+MOVED = {'MarketplaceKit': 'EncoreMarketplace17', 'EncoreNfc17': 'EncoreNfc17', 'EncoreNfcScene17': 'EncoreNfcScene17',
+         'EncoreTranslationSeam': 'EncoreTranslationSeam', 'EncoreTranslationTask': 'EncoreTranslationTask',
+         'ContactProvider': 'EncoreContactProvider17', 'EncoreAppShortcuts': 'EncoreAppShortcuts'}
+moved = [(MOVED[n], s, a or n, f) for n, s, a, f in MODULES if NEWER and n in MOVED]
+if NEWER: MODULES = [m for m in MODULES if m[0] not in MOVED]
 # Source -> the types in it that iOS 17.0 has.
 DEDUPED = {
     'missing/frameworks/Passkeys.swift': ('ASAuthorizationPublicKeyCredentialLargeBlobAssertionInput', 'ASAuthorizationPublicKeyCredentialLargeBlobRegistrationInput'),
@@ -173,19 +182,27 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c', 'mobile/HookNotice.c', 'mobile/KernelGuards.c', '../tweak/ios17/compat/System26.m',
+SALVAGED += moved
+CSOURCES = ['mobile/GlassView.m', 'mobile/GlassEffects.m', 'mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c', 'mobile/HookNotice.c', 'mobile/KernelGuards.c', '../tweak/ios17/compat/System26.m',
             'missing/runtime/StringSpan.c', 'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
-            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/frameworks/GameControllerInteraction.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
+            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/frameworks/GameControllerInteraction.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/SystemPhases17.c', '../tweak/ios17/compat/Encore17.c']
+CONTROLS = ['controls27/' + p.name for p in sorted((SHIMS / 'controls27').glob('*.m'))]      # the bars and controls of iOS 27
+CSOURCES += CONTROLS
+if NEWER:
+    CSOURCES = [s for s in CSOURCES if Path(s).name not in ('WebCallback.m', 'Finance17.c')]
+    CLANG += ['-DENCORE_HAS_17_4']
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['TypeNames17', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/HookNotice.c', 'mobile/KernelGuards.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['TypeNames17', 'mobile/GlassView.m', 'mobile/GlassEffects.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/HookNotice.c', 'mobile/KernelGuards.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Traits17.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
+ALWAYS += CONTROLS
+if NEWER: ALWAYS.remove('../tweak/ios17/compat/WebCallback.m')
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
 FORCED = ['_swift_getAssociatedTypeWitness', '_swift_getAssociatedConformanceWitness', '_swift_getTypeByMangledNameInContext',
           '_swift_getTypeByMangledNameInContextInMetadataState', '_swift_getTypeByMangledNameInContext2',
@@ -195,7 +212,7 @@ FORCED += [l.split()[0] for l in (SHIMS / 'mobile/forced.txt').read_text().split
 # SwiftData takes the entries of #Index and #Unique for properties (compat/SwiftData17.swift).
 FORCED += ['_$s9SwiftData6SchemaC16PropertyMetadataV4name7keypath12defaultValue8metadataAESS_s10AnyKeyPathCypSgAA0cD0_pSgtcfC']
 # Bank data, which FinanceKit has since iOS 17.4 (compat/Finance17.c).
-FORCED += ['_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ']
+if not NEWER: FORCED += ['_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ']
 # What our own function replaces although the system has one, which it calls itself (scripts/compat_symbols.py, shims/mobile/SystemGesture.c).
 REPLACED = {
     **{'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
@@ -203,6 +220,9 @@ REPLACED = {
     # iOS 17.0-17.3's SwiftUI.Spring.update omits the initial value when writing `value` back.
     '_$s7SwiftUI6SpringVAAE12encoreUpdate5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF':
         '_$s7SwiftUI6SpringV6update5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF',
+    # iOS 17.0's PhaseAnimator without a trigger can spin for ever if one of its animations takes no time.
+    '_$s7SwiftUI13PhaseAnimatorVAAE12encoreSteady7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC':
+        '_$s7SwiftUI13PhaseAnimatorV_7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC',
 }
 # The same for functions of the runtime and SwiftUI that have Apple's name in our sources, and those the patcher renames calls to.
 OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_task_localValuePop',
@@ -301,7 +321,7 @@ def main():
                                     + ['-emit-object', *[source(s) for s in sources], '-o', objects[name]]))
         for s in CSOURCES:
             objects[s] = OUT / (Path(s).stem + Path(s).suffix.replace('.', '_') + '.o')
-            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc'] if s.endswith('.m') else ['-std=c++17', '-fvisibility=hidden', '-fvisibility-inlines-hidden'] if s.endswith('.cpp') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
+            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc', *(['-fvisibility=hidden'] if s in CONTROLS else [])] if s.endswith('.m') else ['-std=c++17', '-fvisibility=hidden', '-fvisibility-inlines-hidden'] if s.endswith('.cpp') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
         # RangeSet (iOS 18): Swift's own sources with one change, as in scripts/build_missing.py.
         ranges = [OUT / (n + '.swift') for n in ('RangeSet', 'RangeSetRanges', 'DiscontiguousSlice')]
         for path in ranges:
@@ -321,6 +341,7 @@ def main():
     for name, error in failed:
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name)
+    if failed: sys.exit('%d modules did not compile' % len(failed))      # 0.6.9 to 0.6.15 went out without the traits: nobody had read the line above
     defined = {s for p in objects.values() for s in defined_names(p)}
     system = have17 - set(FORCED)
     system_types = type_names(system)
@@ -367,6 +388,8 @@ def main():
                 print('salvaged', name, count, 'names;', left_out, 'declarations left out')
     views = OUT / 'EncoreViews_own.o'; views.write_bytes(objects['EncoreViews'].read_bytes()); objects['EncoreViews'] = views      # the other is kept for next time
     compat_symbols.keep_system_names(views, compat_symbols.SYSTEM_NAMES['views.o'])
+    phases = OUT / 'EncoreMore17_own.o'; phases.write_bytes(objects['EncoreMore17'].read_bytes()); objects['EncoreMore17'] = phases      # compat/SystemPhases17.c
+    compat_symbols.keep_system_names(phases, [n.encode() for n in REPLACED.values() if '13PhaseAnimatorV' in n], each=1)
     aliases = dict(reversed(l.split()) for l in (SHIMS / 'mobile/aliases.txt').read_text().splitlines() if l.strip())      # source -> name
     # Our type for a variadic one of iOS 18, under its names (compat/Resolvers17.s has the function that goes with it).
     ours, theirs = '_$s10AppIntents27EncoreResolverSpecificationV', '_$s10AppIntents28ResolverSpecificationBuilderO0D0V'

@@ -1,6 +1,6 @@
 # Encore-Lite
 
-Run App Store apps that require up to iOS 27 on a jailbroken iPhone or iPad with iOS 15, iOS 16, or iOS 17.0 to 17.3.1.
+Run App Store apps that require up to iOS 27 on a jailbroken iPhone or iPad with iOS 15, iOS 16, or iOS 17.0 to 17.3.1. iOS 17.7 is experimental.
 
 An app's binaries are rewritten so that the APIs iOS 16 lacks come from shared compatibility libraries. Drivers, the
 keybag, media and network services stay iOS 16's own. Newer SwiftUI apps can use iOS 27's SwiftUI, relinked from the shared
@@ -16,6 +16,8 @@ The same package is for iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak
 
 This is a research project tested on two devices (iPhone X with iOS 16.7, iPhone 6s with iOS 15.8.8). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
+
+Apps that require iOS 26 or 27 have Liquid Glass, and the bars and controls of iOS 27, on all of these ([docs/GLASS.md](docs/GLASS.md)).
 
 ## Going back to an app's original version
 

@@ -7,7 +7,7 @@ tweak/patcher or tweak/app touches. The layout stays that of tweak/build.py: con
 archive, files owned by root:wheel.
 
   pack_test_deb.py --arch iphoneos-arm64e --patcher build/ci-deb/encore-patch-iphoneos-arm64e \
-      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.7.0]
+      --app build/app/EncoreLite.app --out-dir build/ci-deb [--version 0.7.1]
 """
 import argparse
 import hashlib
@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 TIME = 1797984000
-RELEASED = '0.6.12'
+RELEASED = '0.7.1'
 ARCHS = ('iphoneos-arm', 'iphoneos-arm64', 'iphoneos-arm64e')
 BASE = 'https://repo.px86.dev/debs/dev.px86.encore-lite_%s_%s.deb'
 

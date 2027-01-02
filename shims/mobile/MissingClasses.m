@@ -10,9 +10,13 @@
 //
 // Only images that load EncoreApps16 (rewritten apps) are scanned, and only
 // names with no existing class are registered.
+//
+// A class can also be mentioned in the name of a type and nowhere else: an app that only passes `[NewClass]?` on or describes it imports no symbol
+// for the class. encore_name_classes does the same for those, when such a name is looked up (enc_hook_type_by_name in ../runtime/compat.c).
 #import <Foundation/Foundation.h>
 #include "CompatLibrary.h"
 #include "ChainedImports.h"
+#include "NamedClasses.h"
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/fixup-chains.h>
@@ -85,6 +89,26 @@ static void registerPlaceholders(const struct mach_header *header, intptr_t slid
         if (objc_lookUpClass(className)) continue;
         encorePlaceholderClass(className);
     }
+}
+
+extern const void *_dyld_get_shared_cache_range(size_t *length);
+static BOOL isSystems(const void *address) {
+    static uintptr_t start, length; static dispatch_once_t once;
+    dispatch_once(&once, ^{ size_t size = 0; start = (uintptr_t)_dyld_get_shared_cache_range(&size); length = size; });
+    return (uintptr_t)address - start < length;
+}
+static void registerNamed(const char *className, void *name) {
+    if (objc_lookUpClass(className)) return;
+    // Only for names in a file of the app: one that was put together at run time may be a question whether there is such a class.
+    Dl_info image;
+    if (!dladdr(name, &image)) return;
+    char symbol[300];       // as above: of an image that libobjc is not through with
+    if (snprintf(symbol, sizeof symbol, "%s%s", kClassPrefix + 1, className) >= (int)sizeof symbol || dlsym(RTLD_DEFAULT, symbol)) return;
+    encorePlaceholderClass(className);
+}
+// Before the type is looked up. iOS's own names are left alone: its frameworks may mention a class of one that is loaded later.
+__attribute__((visibility("hidden"))) void encore_name_classes(const char *name, size_t length) {
+    if (name && encoreNamesObjC(name, length) && !isSystems(name)) encoreNamedClasses(name, length, registerNamed, (void *)name);
 }
 
 __attribute__((constructor))

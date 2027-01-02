@@ -162,7 +162,7 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v5, data):
+def components(jailbreak, patcher, installer, launch, store, cellular, glass, decrypt_v5, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
     number, root, embeds, system = jailbreak
     build = ROOT / 'build'
@@ -180,6 +180,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
         TWEAKS + 'EncoreLaunch.dylib': launch,
         TWEAKS + 'EncoreStore.dylib': store,
         TWEAKS + 'EncoreCellular.dylib': cellular,
+        TWEAKS + 'EncoreGlass.dylib': glass,
     }
     texts = {
         **ios16.texts(data), **ios17.texts(embeds),
@@ -188,6 +189,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
         TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
         TWEAKS + 'EncoreCellular.plist': HERE / 'cellular/EncoreCellular.plist',
+        TWEAKS + 'EncoreGlass.plist': HERE / 'glass/EncoreGlass.plist',
         'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/ipadecrypt-LICENSE': ROOT / 'third_party/ipadecrypt-helper/LICENSE',
@@ -212,7 +214,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
     files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'],
                                                     KeepAlive={'SuccessfulExit': False}), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
-        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices'], StartInterval=1800,
+        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices', root + '/usr/share/encore-lite/settings'], StartInterval=1800,
         ProcessType='Interactive', EnablePressuredExit=False, StandardOutPath=root + '/var/log/encore-patch.log',
         StandardErrorPath=root + '/var/log/encore-patch.log',
         EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}), 0o644)
@@ -236,12 +238,12 @@ def archive(files):
 
 
 def package(architecture, files):
-    root, embeds = JAILBREAKS[architecture][1:3]
+    root, embeds, system = JAILBREAKS[architecture][1:]
     if embeds:
-        firmware, systems, darwin = '15.0', 'iOS 15, iOS 16 or iOS 17.0 to 17.3', '21.*|22.*|23.[0-3].*'
+        firmware, systems, darwin = '15.0', 'iOS 15, iOS 16, iOS 17.0 to 17.3 or iOS 17.7', '21.*|22.*|23.[0-36].*'
     else:
         firmware, systems, darwin = '15.0', 'iOS 15 or iOS 16', '21.*|22.*'
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEM@', system).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
@@ -275,6 +277,8 @@ def main():
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'), '--ios15')
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     decrypt_v5 = device_go(HERE / 'decrypt' / 'encore-decrypt.go', 'encore-decrypt', entitlements=HERE / 'decrypt/entitlements.plist')
+    glass = OUT / 'device/EncoreGlass.dylib'            # the compositor's half of Liquid Glass, the same file for every jailbreak
+    run('bash', str(HERE / 'glass/build.sh'), str(glass), version())
     with ThreadPoolExecutor() as pool:
         hosts = [pool.submit(host, number) for number in (0, 1)]
         built = {}
@@ -288,7 +292,7 @@ def main():
                   for folder, name, more in (('installer', 'EncoreInstaller', ('-lsqlite3',)), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore', '-DENCORE_VERSION="%s"' % version())))))
         for one in hosts: one.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
-            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), decrypt_v5, data)
+            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), glass, decrypt_v5, data)
             out = package(architecture, files)
             print('%s: %d files, %.1f MB' % (out, len(files), out.stat().st_size / 1e6))
 
